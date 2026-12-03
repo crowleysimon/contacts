@@ -1,0 +1,323 @@
+package com.crowleysimon.contacts.ui.screens.edit
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.crowleysimon.contacts.R
+import com.crowleysimon.contacts.data.Contact
+import com.crowleysimon.contacts.data.ContactDraft
+import com.crowleysimon.contacts.ui.ContactUiState
+import com.crowleysimon.contacts.ui.ContactsViewModel
+import com.crowleysimon.contacts.ui.components.EditField
+import com.crowleysimon.contacts.ui.nav.AppController
+import com.crowleysimon.contacts.ui.nav.HardwareKey
+import com.crowleysimon.contacts.ui.nav.Navigator
+import com.crowleysimon.family.ui.components.ConfirmDialog
+import com.crowleysimon.family.ui.components.EmptyState
+import com.crowleysimon.family.ui.components.Hint
+import com.crowleysimon.family.ui.components.HintBar
+import com.crowleysimon.family.ui.components.ScreenHeader
+import kotlinx.coroutines.launch
+
+@Composable
+fun EditScreen(
+    existing: Contact?,
+    loading: Boolean,
+    missing: Boolean,
+    save: suspend (ContactDraft) -> Result<Long>,
+    onSaved: () -> Unit,
+    onBack: () -> Unit,
+    controller: AppController? = null,
+    modifier: Modifier = Modifier,
+) {
+    // The draft and its baselines survive process death; otherwise the restored
+    // Edit destination would round-trip to a blank form.
+    var initialized by rememberSaveable { mutableStateOf(existing == null && !loading) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var initialName by rememberSaveable { mutableStateOf("") }
+    var initialPhone by rememberSaveable { mutableStateOf("") }
+    var initialEmail by rememberSaveable { mutableStateOf("") }
+    var initialNote by rememberSaveable { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var errorRes by remember { mutableStateOf<Int?>(null) }
+    var discard by remember { mutableStateOf(false) }
+    var focusedField by remember { mutableIntStateOf(0) }
+    var focusedFields by remember { mutableStateOf(emptySet<Int>()) }
+
+    val focusRequesters = remember { List(4) { FocusRequester() } }
+    val scope = rememberCoroutineScope()
+    val owner = remember { Any() }
+
+    LaunchedEffect(existing?.id) {
+        if (!initialized && existing != null) {
+            name = existing.displayName
+            phone = existing.primaryPhone?.number.orEmpty()
+            email = existing.emails.firstOrNull()?.address.orEmpty()
+            note = existing.note.orEmpty()
+            initialName = name
+            initialPhone = phone
+            initialEmail = email
+            initialNote = note
+            initialized = true
+        }
+    }
+
+    LaunchedEffect(initialized) {
+        if (initialized) focusRequesters.first().requestFocus()
+    }
+
+    val dirty = if (existing == null) {
+        name.isNotBlank() || phone.isNotBlank() || email.isNotBlank() || note.isNotBlank()
+    } else {
+        name != initialName || phone != initialPhone || email != initialEmail || note != initialNote
+    }
+
+    fun saveNow() {
+        if (saving) return
+        val draft = ContactDraft(name, phone, email, note).normalized()
+        if (!draft.isSavable()) {
+            errorRes = R.string.edit_error_name_or_phone
+            return
+        }
+        if (existing?.readOnly == true) {
+            errorRes = R.string.edit_error_read_only
+            return
+        }
+        saving = true
+        errorRes = null
+        scope.launch {
+            val result = save(draft)
+            saving = false
+            result.onSuccess { onSaved() }.onFailure { errorRes = R.string.edit_error_save }
+        }
+    }
+
+    fun setFieldFocused(index: Int, focused: Boolean) {
+        focusedFields = if (focused) focusedFields + index else focusedFields - index
+        if (focused) focusedField = index
+    }
+
+    val latestSave by rememberUpdatedState(::saveNow)
+    DisposableEffect(controller, name, phone, email, note, saving, existing?.readOnly) {
+        controller?.setKeyOverride(owner) { key ->
+            when (key) {
+                HardwareKey.Call -> {
+                    latestSave()
+                    true
+                }
+
+                HardwareKey.Star, HardwareKey.Pound -> false
+            }
+        }
+        onDispose { controller?.clearKeyOverride(owner) }
+    }
+
+    DisposableEffect(controller, focusedField) {
+        if (focusedField == 1) {
+            controller?.setDigitHandler(owner) { digit ->
+                phone = phone + digit
+                true
+            }
+        } else {
+            controller?.clearDigitHandler(owner)
+        }
+        onDispose { controller?.clearDigitHandler(owner) }
+    }
+
+    BackHandler(enabled = dirty && !saving) { discard = true }
+
+    LaunchedEffect(discard, focusedFields) {
+        controller?.hardwareShortcutsEnabled = !discard && focusedFields.isEmpty()
+    }
+    DisposableEffect(controller) {
+        onDispose { controller?.hardwareShortcutsEnabled = true }
+    }
+
+    Column(modifier = modifier.fillMaxSize().testTag("edit-screen")) {
+        ScreenHeader(
+            title = stringResource(
+                if (existing == null) R.string.title_new_contact else R.string.title_edit_contact,
+            ),
+            subtitle = existing?.displayName?.takeIf { it.isNotBlank() },
+        )
+        when {
+            loading -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center).testTag("edit-loading"),
+                )
+            }
+
+            missing -> EmptyState(
+                title = stringResource(R.string.detail_not_found),
+                modifier = Modifier.weight(1f),
+            )
+
+            !initialized -> Box(modifier = Modifier.weight(1f).fillMaxWidth())
+
+            else -> {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 4.dp),
+                ) {
+                    EditField(
+                        label = stringResource(R.string.field_name),
+                        value = name,
+                        onValueChange = { name = it },
+                        focusRequester = focusRequesters[0],
+                        onMoveFocus = { delta ->
+                            focusRequesters[(0 + delta).coerceIn(0, focusRequesters.lastIndex)]
+                                .requestFocus()
+                        },
+                        onDone = ::saveNow,
+                        onFocused = { setFieldFocused(0, it) },
+                        testTag = "field-name",
+                    )
+                    EditField(
+                        label = stringResource(R.string.field_phone),
+                        value = phone,
+                        onValueChange = { phone = it },
+                        focusRequester = focusRequesters[1],
+                        onMoveFocus = { delta ->
+                            focusRequesters[(1 + delta).coerceIn(0, focusRequesters.lastIndex)]
+                                .requestFocus()
+                        },
+                        onDone = ::saveNow,
+                        numeric = true,
+                        keyboardType = KeyboardType.Phone,
+                        onFocused = { setFieldFocused(1, it) },
+                        testTag = "field-phone",
+                    )
+                    EditField(
+                        label = stringResource(R.string.field_email),
+                        value = email,
+                        onValueChange = { email = it },
+                        focusRequester = focusRequesters[2],
+                        onMoveFocus = { delta ->
+                            focusRequesters[(2 + delta).coerceIn(0, focusRequesters.lastIndex)]
+                                .requestFocus()
+                        },
+                        onDone = ::saveNow,
+                        keyboardType = KeyboardType.Email,
+                        onFocused = { setFieldFocused(2, it) },
+                        testTag = "field-email",
+                    )
+                    EditField(
+                        label = stringResource(R.string.field_note),
+                        value = note,
+                        onValueChange = { note = it },
+                        focusRequester = focusRequesters[3],
+                        onMoveFocus = { delta ->
+                            focusRequesters[(3 + delta).coerceIn(0, focusRequesters.lastIndex)]
+                                .requestFocus()
+                        },
+                        onDone = ::saveNow,
+                        onFocused = { setFieldFocused(3, it) },
+                        testTag = "field-note",
+                    )
+                    errorRes?.let { res ->
+                        Text(
+                            text = stringResource(res),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+                HintBar(
+                    hints = buildList {
+                        add(Hint("OK", stringResource(R.string.hint_save), ::saveNow))
+                        add(
+                            Hint(
+                                "Back",
+                                stringResource(
+                                    if (dirty) R.string.edit_discard_confirm else R.string.hint_back,
+                                ),
+                                { if (dirty) discard = true else onBack() },
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    if (discard) {
+        ConfirmDialog(
+            title = stringResource(R.string.edit_discard_title),
+            message = stringResource(R.string.edit_discard_message),
+            confirmLabel = stringResource(R.string.edit_discard_confirm),
+            cancelLabel = stringResource(R.string.common_cancel),
+            onConfirm = {
+                discard = false
+                onBack()
+            },
+            onDismiss = { discard = false },
+        )
+    }
+}
+
+@Composable
+fun EditRoute(
+    id: Long?,
+    viewModel: ContactsViewModel,
+    navigator: Navigator,
+    controller: AppController,
+) {
+    if (id == null) {
+        EditScreen(
+            existing = null,
+            loading = false,
+            missing = false,
+            save = { draft -> viewModel.save(null, draft) },
+            onSaved = { navigator.pop() },
+            onBack = { navigator.pop() },
+            controller = controller,
+        )
+    } else {
+        val state by remember(id) { viewModel.contactState(id) }
+            .collectAsStateWithLifecycle(initialValue = ContactUiState.Loading)
+        val contact = (state as? ContactUiState.Loaded)?.contact
+        EditScreen(
+            existing = contact,
+            loading = state is ContactUiState.Loading,
+            missing = state is ContactUiState.Missing,
+            save = { draft -> viewModel.save(id, draft) },
+            onSaved = { navigator.pop() },
+            onBack = { navigator.pop() },
+            controller = controller,
+        )
+    }
+}

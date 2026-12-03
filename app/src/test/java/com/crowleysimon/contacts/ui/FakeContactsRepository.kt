@@ -1,0 +1,127 @@
+package com.crowleysimon.contacts.ui
+
+import com.crowleysimon.contacts.data.Contact
+import com.crowleysimon.contacts.data.ContactDraft
+import com.crowleysimon.contacts.data.ContactSort
+import com.crowleysimon.contacts.data.ContactSummary
+import com.crowleysimon.contacts.data.ContactsRepository
+import com.crowleysimon.contacts.data.EmailAddress
+import com.crowleysimon.contacts.data.PhoneNumber
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+
+class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRepository {
+    private val state = MutableStateFlow(initial)
+    private var nextId = (initial.maxOfOrNull { it.id } ?: 0L) + 1
+
+    var lastDraft: ContactDraft? = null
+        private set
+    var lastDeletedId: Long? = null
+        private set
+    var lastFavorite: Pair<Long, Boolean>? = null
+        private set
+
+    override val contacts: Flow<List<ContactSummary>> = state.map { list ->
+        ContactSort.sorted(list.map(::summary))
+    }
+
+    override fun observeContact(id: Long): Flow<Contact?> =
+        state.map { list -> list.firstOrNull { it.id == id } }
+
+    override suspend fun create(draft: ContactDraft): Result<Long> {
+        lastDraft = draft
+        val id = nextId++
+        val clean = draft.normalized()
+        state.value += contact(
+            id = id,
+            name = clean.name.ifBlank { clean.phone },
+            phone = clean.phone,
+            email = clean.email,
+            note = clean.note,
+        )
+        return Result.success(id)
+    }
+
+    override suspend fun update(id: Long, draft: ContactDraft): Result<Unit> {
+        lastDraft = draft
+        val clean = draft.normalized()
+        state.value = state.value.map {
+            if (it.id != id) {
+                it
+            } else {
+                it.copy(
+                    displayName = clean.name.ifBlank { clean.phone },
+                    phones = listOfNotNull(
+                        clean.phone.takeIf { value -> value.isNotEmpty() }?.let { value ->
+                            PhoneNumber(value, 2, null, true)
+                        },
+                    ),
+                    emails = listOfNotNull(
+                        clean.email.takeIf { value -> value.isNotEmpty() }?.let { value ->
+                            EmailAddress(value, 1, null, true)
+                        },
+                    ),
+                    note = clean.note.ifBlank { null },
+                )
+            }
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun delete(id: Long): Result<Unit> {
+        lastDeletedId = id
+        state.value = state.value.filterNot { it.id == id }
+        return Result.success(Unit)
+    }
+
+    override suspend fun setFavorite(id: Long, favorite: Boolean): Result<Unit> {
+        lastFavorite = id to favorite
+        state.value = state.value.map {
+            if (it.id == id) it.copy(starred = favorite) else it
+        }
+        return Result.success(Unit)
+    }
+}
+
+fun contact(
+    id: Long,
+    name: String,
+    phone: String = "",
+    email: String = "",
+    note: String = "",
+    starred: Boolean = false,
+    readOnly: Boolean = false,
+): Contact = Contact(
+    id = id,
+    lookupKey = null,
+    displayName = name,
+    phones = if (phone.isEmpty()) {
+        emptyList()
+    } else {
+        listOf(PhoneNumber(phone, android.provider.ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, true))
+    },
+    emails = if (email.isEmpty()) {
+        emptyList()
+    } else {
+        listOf(EmailAddress(email, android.provider.ContactsContract.CommonDataKinds.Email.TYPE_HOME, null, true))
+    },
+    address = null,
+    note = note.ifBlank { null },
+    photoUri = null,
+    starred = starred,
+    groups = emptyList(),
+    accountLabels = listOf("On this device"),
+    readOnly = readOnly,
+    rawContactId = id,
+)
+
+private fun summary(contact: Contact): ContactSummary = ContactSummary(
+    id = contact.id,
+    lookupKey = contact.lookupKey,
+    displayName = contact.displayName,
+    primaryPhone = contact.primaryPhone?.number,
+    photoUri = contact.photoUri,
+    starred = contact.starred,
+    phones = contact.phones.map { it.number },
+)

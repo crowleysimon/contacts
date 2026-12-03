@@ -1,0 +1,97 @@
+<resources>
+    <string name="app_name">Contacts</string>
+
+    <!-- Titles -->
+    <string name="title_contacts">Contacts</string>
+    <string name="title_search">Search</string>
+    <string name="title_new_contact">New contact</string>
+    <string name="title_edit_contact">Edit contact</string>
+    <string name="title_actions">Actions</string>
+
+    <!-- List -->
+    <string name="list_subtitle">%1$d contacts</string>
+    <string name="list_empty_title">No contacts yet</string>
+    <string name="list_empty_subtitle">Press Call to add one, or # to search</string>
+    <string name="list_loading">Loading contacts…</string>
+    <string name="list_error">Could not read contacts</string>
+    <string name="contact_unnamed">(No name)</string>
+    <string name="contact_no_phone">No phone number</string>
+    <string name="favourite_mark">Favourite</string>
+
+    <!-- Permission -->
+    <string name="permission_title">Contacts access</string>
+    <string name="permission_body">Contacts are read from and saved to this phone\'s address book. Nothing leaves the device.</string>
+    <string name="permission_denied_title">Contacts access is off</string>
+    <string name="permission_denied_body">Allow contacts access in Settings to see and edit your address book.</string>
+    <string name="permission_grant">Grant access</string>
+    <string name="permission_open_settings">Open settings</string>
+
+    <!-- Hints -->
+    <string name="hint_open">Open</string>
+    <string name="hint_new">New contact</string>
+    <string name="hint_actions">Actions</string>
+    <string name="hint_search">Search</string>
+    <string name="hint_dial">Dial</string>
+    <string name="hint_jump">Open row</string>
+    <string name="hint_back">Back</string>
+    <string name="hint_save">Save</string>
+    <string name="hint_choose">Choose</string>
+    <string name="hint_results">Results</string>
+    <string name="hint_field">Field</string>
+    <string name="hint_erase">Erase</string>
+
+    <!-- Detail -->
+    <string name="detail_not_found">Contact not found</string>
+    <string name="detail_loading">Loading…</string>
+    <string name="detail_groups">Groups</string>
+    <string name="detail_accounts">Accounts</string>
+    <string name="detail_note">Note</string>
+    <string name="detail_address">Address</string>
+    <string name="detail_email">Email</string>
+    <string name="detail_phone">Phone</string>
+    <string name="detail_read_only">Read-only account</string>
+
+    <!-- Phone types -->
+    <string name="phone_mobile">Mobile</string>
+    <string name="phone_home">Home</string>
+    <string name="phone_work">Work</string>
+    <string name="phone_fax">Fax</string>
+    <string name="phone_main">Main</string>
+    <string name="phone_other">Other</string>
+
+    <!-- Actions -->
+    <string name="action_favourite">Add to favourites</string>
+    <string name="action_unfavourite">Remove from favourites</string>
+    <string name="action_call">Call</string>
+    <string name="action_message">Message</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_delete_title">Delete contact?</string>
+    <string name="action_delete_message">The contact is removed from this phone\'s address book. This cannot be undone.</string>
+    <string name="action_delete_confirm">Delete contact</string>
+    <string name="action_no_phone">No phone number to call</string>
+    <string name="action_read_only">This contact\'s account is read-only</string>
+    <string name="action_error">Could not change the contact</string>
+
+    <!-- Edit -->
+    <string name="field_name">Name</string>
+    <string name="field_phone">Phone</string>
+    <string name="field_email">Email</string>
+    <string name="field_note">Note</string>
+    <string name="save_contact">Save contact</string>
+    <string name="edit_error_name_or_phone">Enter a name or a phone number</string>
+    <string name="edit_error_read_only">This contact is read-only and cannot be saved</string>
+    <string name="edit_error_save">Could not save the contact</string>
+    <string name="edit_discard_title">Discard changes?</string>
+    <string name="edit_discard_message">Your edits to this contact will be lost.</string>
+    <string name="edit_discard_confirm">Discard</string>
+
+    <!-- Search -->
+    <string name="search_label">Name or number</string>
+    <string name="search_placeholder">Type a name or number</string>
+    <string name="search_start">Type a name or number</string>
+    <string name="search_empty">No contacts match</string>
+
+    <!-- Common -->
+    <string name="common_cancel">Cancel</string>
+</resources>

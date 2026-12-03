@@ -1,0 +1,290 @@
+package com.crowleysimon.contacts.ui.screens.actions
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.crowleysimon.contacts.R
+import com.crowleysimon.contacts.data.Contact
+import com.crowleysimon.contacts.ui.ContactIntents
+import com.crowleysimon.contacts.ui.ContactUiState
+import com.crowleysimon.contacts.ui.ContactsViewModel
+import com.crowleysimon.contacts.ui.nav.AppController
+import com.crowleysimon.contacts.ui.nav.HardwareKey
+import com.crowleysimon.contacts.ui.nav.Navigator
+import com.crowleysimon.contacts.ui.nav.Screen
+import com.crowleysimon.family.ui.components.ConfirmDialog
+import com.crowleysimon.family.ui.components.DpadList
+import com.crowleysimon.family.ui.components.EmptyState
+import com.crowleysimon.family.ui.components.FocusableRow
+import com.crowleysimon.family.ui.components.Hint
+import com.crowleysimon.family.ui.components.HintBar
+import com.crowleysimon.family.ui.components.ScreenHeader
+import kotlinx.coroutines.launch
+
+private sealed interface ActionItem {
+    val key: String
+
+    data class Favorite(val favorite: Boolean) : ActionItem {
+        override val key = "favorite"
+    }
+
+    data class Dial(val number: String) : ActionItem {
+        override val key = "dial"
+    }
+
+    data class Message(val number: String) : ActionItem {
+        override val key = "message"
+    }
+
+    data object Edit : ActionItem {
+        override val key = "edit"
+    }
+
+    data object Delete : ActionItem {
+        override val key = "delete"
+    }
+}
+
+private fun actionItems(contact: Contact): List<ActionItem> = buildList {
+    add(ActionItem.Favorite(contact.starred))
+    contact.primaryPhone?.let {
+        add(ActionItem.Dial(it.number))
+        add(ActionItem.Message(it.number))
+    }
+    if (!contact.readOnly) {
+        add(ActionItem.Edit)
+        add(ActionItem.Delete)
+    }
+}
+
+@Composable
+fun ActionsScreen(
+    state: ContactUiState,
+    onToggleFavorite: (Long, Boolean) -> Unit,
+    onDelete: (Long) -> Unit,
+    onEdit: (Long) -> Unit,
+    onBack: () -> Unit,
+    error: Boolean = false,
+    controller: AppController? = null,
+    modifier: Modifier = Modifier,
+) {
+    val contact = (state as? ContactUiState.Loaded)?.contact
+    val context = LocalContext.current
+    val items = remember(contact) { contact?.let(::actionItems) ?: emptyList() }
+    var selected by rememberSaveable(contact?.id) { mutableIntStateOf(0) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val owner = remember { Any() }
+    val latestItems by rememberUpdatedState(items)
+    val latestSelected by rememberUpdatedState(selected)
+    val latestContact by rememberUpdatedState(contact)
+
+    LaunchedEffect(items.size) {
+        selected = selected.coerceIn(0, maxOf(0, items.lastIndex))
+    }
+
+    LaunchedEffect(confirmDelete) {
+        controller?.hardwareShortcutsEnabled = !confirmDelete
+    }
+    DisposableEffect(controller) {
+        onDispose { controller?.hardwareShortcutsEnabled = true }
+    }
+
+    val activate: (ActionItem) -> Unit = { item ->
+        when (item) {
+            is ActionItem.Favorite -> contact?.let { onToggleFavorite(it.id, !item.favorite) }
+            is ActionItem.Dial -> ContactIntents.dial(context, item.number)
+            is ActionItem.Message -> ContactIntents.message(context, item.number)
+            ActionItem.Edit -> contact?.let { onEdit(it.id) }
+            ActionItem.Delete -> confirmDelete = true
+        }
+    }
+
+    DisposableEffect(controller, contact?.id) {
+        controller?.setKeyOverride(owner) { key ->
+            when (key) {
+                HardwareKey.Call -> {
+                    latestItems.getOrNull(latestSelected)?.let {
+                        when (it) {
+                            is ActionItem.Favorite -> latestContact?.let { c ->
+                                onToggleFavorite(c.id, !it.favorite)
+                                true
+                            } ?: false
+
+                            is ActionItem.Dial -> {
+                                ContactIntents.dial(context, it.number)
+                                true
+                            }
+
+                            is ActionItem.Message -> {
+                                ContactIntents.message(context, it.number)
+                                true
+                            }
+
+                            ActionItem.Edit -> {
+                                latestContact?.let { c -> onEdit(c.id); true } ?: false
+                            }
+
+                            ActionItem.Delete -> {
+                                confirmDelete = true
+                                true
+                            }
+                        }
+                    } ?: false
+                }
+
+                HardwareKey.Star, HardwareKey.Pound -> false
+            }
+        }
+        onDispose { controller?.clearKeyOverride(owner) }
+    }
+
+    Column(modifier = modifier.fillMaxSize().testTag("actions-screen")) {
+        when (state) {
+            ContactUiState.Loading -> {
+                ScreenHeader(title = stringResource(R.string.title_actions))
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                }
+            }
+
+            ContactUiState.Missing -> {
+                ScreenHeader(title = stringResource(R.string.title_actions))
+                EmptyState(
+                    title = stringResource(R.string.detail_not_found),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            is ContactUiState.Loaded -> {
+                val loaded = contact!!
+                ScreenHeader(
+                    title = stringResource(R.string.title_actions),
+                    subtitle = loaded.displayName.ifBlank { stringResource(R.string.contact_unnamed) },
+                )
+                if (error) {
+                    Text(
+                        text = stringResource(R.string.action_error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                DpadList(
+                    items = items,
+                    keyOf = { it.key },
+                    selectedIndex = selected,
+                    onSelectedIndexChange = { selected = it },
+                    onConfirm = activate,
+                    modifier = Modifier.weight(1f),
+                    row = { item, focused ->
+                        FocusableRow(
+                            focused = focused,
+                            onClick = { activate(item) },
+                        ) {
+                            Text(
+                                text = actionLabel(item),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (item is ActionItem.Delete) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        HintBar(
+            hints = listOf(
+                Hint("OK", stringResource(R.string.hint_choose)),
+                Hint("Call", stringResource(R.string.hint_choose)),
+                Hint("Back", stringResource(R.string.hint_back), onBack),
+            ),
+        )
+    }
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = stringResource(R.string.action_delete_title),
+            message = stringResource(R.string.action_delete_message),
+            confirmLabel = stringResource(R.string.action_delete_confirm),
+            cancelLabel = stringResource(R.string.common_cancel),
+            onConfirm = {
+                confirmDelete = false
+                contact?.let { onDelete(it.id) }
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+@Composable
+private fun actionLabel(item: ActionItem): String = when (item) {
+    is ActionItem.Favorite -> stringResource(
+        if (item.favorite) R.string.action_unfavourite else R.string.action_favourite,
+    )
+
+    is ActionItem.Dial -> stringResource(R.string.action_call)
+    is ActionItem.Message -> stringResource(R.string.action_message)
+    ActionItem.Edit -> stringResource(R.string.action_edit)
+    ActionItem.Delete -> stringResource(R.string.action_delete)
+}
+
+@Composable
+fun ActionsRoute(
+    id: Long,
+    viewModel: ContactsViewModel,
+    navigator: Navigator,
+    controller: AppController,
+) {
+    val state by remember(id) { viewModel.contactState(id) }
+        .collectAsStateWithLifecycle(initialValue = ContactUiState.Loading)
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
+
+    ActionsScreen(
+        state = state,
+        onToggleFavorite = { contactId, favorite ->
+            scope.launch {
+                viewModel.setFavorite(contactId, favorite)
+                    .onSuccess { navigator.pop() }
+                    .onFailure { failed = true }
+            }
+        },
+        onDelete = { contactId ->
+            scope.launch {
+                viewModel.delete(contactId)
+                    .onSuccess { navigator.popToRoot() }
+                    .onFailure { failed = true }
+            }
+        },
+        onEdit = { contactId -> navigator.push(Screen.Edit(contactId)) },
+        onBack = { navigator.pop() },
+        error = failed,
+        controller = controller,
+    )
+}

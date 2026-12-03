@@ -1,0 +1,113 @@
+package com.crowleysimon.contacts.ui.screens.search
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.crowleysimon.contacts.data.ContactSummary
+import com.crowleysimon.contacts.ui.nav.AppController
+import com.crowleysimon.contacts.ui.nav.Navigator
+import com.crowleysimon.contacts.ui.theme.ContactsTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class SearchScreenTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun summary(id: Long, name: String) = ContactSummary(
+        id = id,
+        lookupKey = null,
+        displayName = name,
+        primaryPhone = "0400 111 222",
+        photoUri = null,
+        starred = false,
+    )
+
+    @Test
+    fun `results open the contact`() {
+        var opened: Long? = null
+        composeRule.setContent {
+            ContactsTheme {
+                SearchScreen(
+                    query = "al",
+                    results = listOf(summary(11, "Alice")),
+                    callbacks = SearchCallbacks(
+                        onQueryChange = {},
+                        onOpen = { opened = it },
+                        onActions = {},
+                        onClose = {},
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Alice", substring = true).performClick()
+
+        composeRule.waitForIdle()
+        assertEquals(11L, opened)
+    }
+
+    @Test
+    fun `hardware digits append at the end and the erase hint removes the last digit`() {
+        val controller = AppController(Navigator())
+        var query by mutableStateOf("")
+
+        composeRule.setContent {
+            ContactsTheme {
+                SearchScreen(
+                    query = query,
+                    results = emptyList(),
+                    callbacks = SearchCallbacks(
+                        onQueryChange = { query = it },
+                        onOpen = {},
+                        onActions = {},
+                        onClose = {},
+                        onAppend = { query += it },
+                    ),
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search-field").performTextInput("0422")
+        composeRule.runOnIdle { controller.handleDigit('3') }
+        composeRule.onNodeWithTag("search-field").performTextInput("7")
+
+        assertEquals("042237", query)
+
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("04223", query)
+    }
+
+    @Test
+    fun `an empty result set says so`() {
+        composeRule.setContent {
+            ContactsTheme {
+                SearchScreen(
+                    query = "zz",
+                    results = emptyList(),
+                    callbacks = SearchCallbacks(
+                        onQueryChange = {},
+                        onOpen = {},
+                        onActions = {},
+                        onClose = {},
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("No contacts match").assertExists()
+    }
+}
