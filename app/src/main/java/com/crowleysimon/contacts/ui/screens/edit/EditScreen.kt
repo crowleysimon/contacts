@@ -197,8 +197,7 @@ fun EditScreen(
                             text = stringResource(res),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                            testTag = "edit-validation-error",
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("edit-validation-error"),
                         )
                     }
                     EditField(
