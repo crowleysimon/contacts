@@ -527,16 +527,17 @@ class SystemContactsRepository @Inject constructor(
             while (cursor.moveToNext()) {
                 val accountName = cursor.stringOrNull(nameIndex)
                 val accountType = cursor.stringOrNull(typeIndex)
+                val readOnlyFlag = if (readOnlyIndex >= 0) {
+                    cursor.intOrZero(readOnlyIndex) != 0
+                } else {
+                    null
+                }
                 rows += RawContactRow(
                     id = cursor.getLong(idIndex),
                     accountLabel = accountName?.takeIf { it.isNotBlank() }
                         ?: accountType?.takeIf { it.isNotBlank() }
                         ?: "On this device",
-                    readOnly = if (readOnlyIndex >= 0) {
-                        cursor.intOrZero(readOnlyIndex) != 0
-                    } else {
-                        false
-                    },
+                    readOnly = rawContactIsReadOnly(readOnlyFlag, accountType),
                 )
             }
         }
@@ -660,3 +661,13 @@ class SystemContactsRepository @Inject constructor(
     private fun Cursor.longOrZero(index: Int): Long =
         if (index >= 0 && !isNull(index)) getLong(index) else 0L
 }
+
+/**
+ * Resolves a raw contact's writability. When the provider supplies
+ * [RAW_CONTACT_IS_READ_ONLY] use it; otherwise infer conservatively from the
+ * account type so account-backed contacts (e.g. Google) are not advertised as
+ * writable when the column is unavailable. Local raw contacts (no account type)
+ * remain writable.
+ */
+internal fun rawContactIsReadOnly(readOnlyFlag: Boolean?, accountType: String?): Boolean =
+    readOnlyFlag ?: !accountType.isNullOrBlank()

@@ -40,6 +40,27 @@ class ActionsScreenTest {
     }
 
     @Test
+    fun `account-backed read-only contact offers no Edit or Delete row`() {
+        composeRule.setContent {
+            ContactsTheme {
+                ActionsScreen(
+                    state = ContactUiState.Loaded(
+                        contact(id = 22, name = "ReadOnly Rita", phone = "555-0100", readOnly = true),
+                    ),
+                    onToggleFavorite = { _, _ -> },
+                    onDelete = {},
+                    onEdit = {},
+                    onBack = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Add to favourites").assertExists()
+        composeRule.onNodeWithText("Edit").assertDoesNotExist()
+        composeRule.onNodeWithText("Delete").assertDoesNotExist()
+    }
+
+    @Test
     fun `delete asks for confirmation before running`() {
         var deleted: Long? = null
         composeRule.setContent {
