@@ -128,13 +128,16 @@ class SystemContactsRepository @Inject constructor(
 
             ops += upsert(
                 mimeType = StructuredName.CONTENT_ITEM_TYPE,
-                rowId = rows[StructuredName.CONTENT_ITEM_TYPE]?.firstOrNull(),
+                rowId = rows[StructuredName.CONTENT_ITEM_TYPE]?.firstOrNull()?.id,
                 rawId = rawId,
                 values = ContentValues().apply { put(StructuredName.DISPLAY_NAME, displayName) },
               )
+            // The editor seeded its phone from the aggregate's primary number;
+            // rewriting any other row would change the wrong number.
+            val seededPhone = loadPhones(id).firstOrNull()?.number
             upsertSingleValue(
                 mimeType = Phone.CONTENT_ITEM_TYPE,
-                rowId = rows[Phone.CONTENT_ITEM_TYPE]?.firstOrNull(),
+                rowId = selectSeededRow(rows[Phone.CONTENT_ITEM_TYPE].orEmpty(), seededPhone)?.id,
                 rawId = rawId,
                 valueKey = Phone.NUMBER,
                 value = clean.phone,
@@ -142,7 +145,7 @@ class SystemContactsRepository @Inject constructor(
             )?.let { ops += it }
             upsertSingleValue(
                 mimeType = Email.CONTENT_ITEM_TYPE,
-                rowId = rows[Email.CONTENT_ITEM_TYPE]?.firstOrNull(),
+                rowId = rows[Email.CONTENT_ITEM_TYPE]?.firstOrNull()?.id,
                 rawId = rawId,
                 valueKey = Email.ADDRESS,
                 value = clean.email,
@@ -150,7 +153,7 @@ class SystemContactsRepository @Inject constructor(
             )?.let { ops += it }
             upsertSingleValue(
                 mimeType = Note.CONTENT_ITEM_TYPE,
-                rowId = rows[Note.CONTENT_ITEM_TYPE]?.firstOrNull(),
+                rowId = rows[Note.CONTENT_ITEM_TYPE]?.firstOrNull()?.id,
                 rawId = rawId,
                 valueKey = Note.NOTE,
                 value = clean.note,
@@ -544,20 +547,28 @@ class SystemContactsRepository @Inject constructor(
         return rows
     }
 
-    private fun dataRows(rawContactId: Long): Map<String, List<Long>> {
-        val rows = mutableMapOf<String, MutableList<Long>>()
+    private fun dataRows(rawContactId: Long): Map<String, List<DataValueRow>> {
+        val rows = mutableMapOf<String, MutableList<DataValueRow>>()
         resolver.query(
             Data.CONTENT_URI,
-            arrayOf(Data._ID, Data.MIMETYPE),
+            // DATA1 holds the value for each mime type the editor writes
+            // (phone number, email address, note, display name).
+            arrayOf(Data._ID, Data.MIMETYPE, Data.DATA1, Data.IS_PRIMARY),
             "${Data.RAW_CONTACT_ID} = ?",
             arrayOf(rawContactId.toString()),
             "${Data._ID} ASC",
         )?.use { cursor ->
             val idIndex = cursor.getColumnIndexOrThrow(Data._ID)
             val mimeIndex = cursor.getColumnIndexOrThrow(Data.MIMETYPE)
+            val valueIndex = cursor.getColumnIndexOrThrow(Data.DATA1)
+            val primaryIndex = cursor.getColumnIndexOrThrow(Data.IS_PRIMARY)
             while (cursor.moveToNext()) {
                 val mime = cursor.stringOrNull(mimeIndex) ?: continue
-                rows.getOrPut(mime) { mutableListOf() } += cursor.getLong(idIndex)
+                rows.getOrPut(mime) { mutableListOf() } += DataValueRow(
+                    id = cursor.getLong(idIndex),
+                    value = cursor.stringOrNull(valueIndex),
+                    isPrimary = cursor.intOrZero(primaryIndex) == 1,
+                )
             }
         }
         return rows
@@ -660,6 +671,29 @@ class SystemContactsRepository @Inject constructor(
 
     private fun Cursor.longOrZero(index: Int): Long =
         if (index >= 0 && !isNull(index)) getLong(index) else 0L
+}
+
+/** One data row holding a single value, as returned for the editable fields. */
+internal data class DataValueRow(
+    val id: Long,
+    val value: String?,
+    val isPrimary: Boolean,
+)
+
+/**
+ * Picks the row the editor's single field was seeded from. Rows arrive ordered
+ * by _ID, which has no relation to the value shown, so prefer the row whose
+ * value is the seed; fall back to the provider's primary row, then to row
+ * order only when neither identifies one.
+ */
+internal fun selectSeededRow(rows: List<DataValueRow>, seededValue: String?): DataValueRow? {
+    val seed = seededValue?.trim().orEmpty()
+    val matching = if (seed.isEmpty()) {
+        null
+    } else {
+        rows.firstOrNull { it.value?.trim() == seed }
+    }
+    return matching ?: rows.firstOrNull { it.isPrimary } ?: rows.firstOrNull()
 }
 
 /**
