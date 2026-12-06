@@ -20,6 +20,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import com.crowleysimon.contacts.data.ContactSummary
 import com.crowleysimon.contacts.ui.nav.AppController
+import com.crowleysimon.contacts.ui.nav.HardwareKey
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.theme.ContactsTheme
 import org.junit.Assert.assertEquals
@@ -253,5 +254,42 @@ class SearchScreenTest {
 
         composeRule.onNodeWithTag("search-field").assertIsNotFocused()
         composeRule.onNodeWithText("Field").assertExists()
+    }
+
+
+    @Test
+    fun emptyResultSetDoesNotAdvertiseOkOrStarHints() {
+        val controller = AppController(Navigator())
+        var opened = 0L
+        var actions = 0L
+        composeRule.setContent {
+            ContactsTheme {
+                SearchScreen(
+                    query = "",
+                    results = emptyList(),
+                    callbacks = SearchCallbacks(
+                        onQueryChange = {},
+                        onOpen = { opened = it },
+                        onActions = { actions = it },
+                        onClose = {},
+                    ),
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search-field").performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search-results").assertIsFocused()
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-*").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-Back").assertExists()
+
+        assertFalse(composeRule.runOnIdle { controller.handleKey(HardwareKey.Call) })
+        assertFalse(composeRule.runOnIdle { controller.handleKey(HardwareKey.Star) })
+        assertEquals(0L, opened)
+        assertEquals(0L, actions)
     }
 }

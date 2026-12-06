@@ -335,13 +335,15 @@ fun SearchScreen(
                 }
             } else {
                 buildList {
-                    add(
-                        Hint(
-                            "OK",
-                            stringResource(R.string.hint_open),
-                            { selectedResult?.let { callbacks.onOpen(it.id) } },
-                        ),
-                    )
+                    if (selectedResult != null) {
+                        add(
+                            Hint(
+                                "OK",
+                                stringResource(R.string.hint_open),
+                                { callbacks.onOpen(selectedResult.id) },
+                            ),
+                        )
+                    }
                     if (selectedPhone != null) {
                         add(
                             Hint(
@@ -351,13 +353,15 @@ fun SearchScreen(
                             ),
                         )
                     }
-                    add(
-                        Hint(
-                            "*",
-                            stringResource(R.string.hint_actions),
-                            { selectedResult?.let { callbacks.onActions(it.id) } },
-                        ),
-                    )
+                    if (selectedResult != null) {
+                        add(
+                            Hint(
+                                "*",
+                                stringResource(R.string.hint_actions),
+                                { callbacks.onActions(selectedResult.id) },
+                            ),
+                        )
+                    }
                     add(Hint("Back", stringResource(R.string.hint_field), ::moveToField))
                 }
             },

@@ -438,7 +438,6 @@ class EditScreenTest {
         assertFalse("Back fell through to the navigator", outerPopped)
         composeRule.onNodeWithTag("edit-screen").assertExists()
     }
-}
 
     @Test
     fun typingDigitTwoIntoNameFieldLiteralisesAsTwo() {
