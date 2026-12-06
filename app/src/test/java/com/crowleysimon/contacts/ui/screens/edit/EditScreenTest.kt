@@ -1,6 +1,7 @@
 package com.crowleysimon.contacts.ui.screens.edit
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.Config
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -21,7 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+
 
 @RunWith(RobolectricTestRunner::class)
 class EditScreenTest {
@@ -162,5 +163,46 @@ class EditScreenTest {
 
         assertEquals(null, captured)
         composeRule.onNodeWithTag("edit-screen").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h240dp")
+    fun validationErrorIsDisplayedWhenSavingEmptyNewContact() {
+        var captured: ContactDraft? = null
+        composeRule.setContent {
+            ContactsTheme {
+                EditScreen(
+                    existing = null,
+                    loading = false,
+                    missing = false,
+                    save = { draft ->
+                        captured = draft
+                        Result.success(1L)
+                    },
+                    onSaved = {},
+                    onBack = {},
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Focus the name field and press done to trigger save on empty form
+        composeRule.onNodeWithTag("field-name").requestFocus()
+        composeRule.waitForIdle()
+
+        // Press done on keyboard to trigger saveNow; with empty form this sets the validation error
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            keyDown(Key.DirectionCenter)
+            keyUp(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
+
+        // The error text should be displayed at the top of the form,
+        // visible even with the keyboard open on this small screen
+        composeRule.onNodeWithTag("edit-validation-error").assertExists()
+        composeRule.onNodeWithTag("edit-validation-error").assertTextContains(
+            "Enter a name or a phone number"
+        )
     }
 }

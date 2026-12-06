@@ -192,6 +192,15 @@ fun EditScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 4.dp),
                 ) {
+                    errorRes?.let { res ->
+                        Text(
+                            text = stringResource(res),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                            testTag = "edit-validation-error",
+                        )
+                    }
                     EditField(
                         label = stringResource(R.string.field_name),
                         value = name,
@@ -247,14 +256,6 @@ fun EditScreen(
                         onFocused = { setFieldFocused(3, it) },
                         testTag = "field-note",
                     )
-                    errorRes?.let { res ->
-                        Text(
-                            text = stringResource(res),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                        )
-                    }
                 }
                 HintBar(
                     hints = buildList {
