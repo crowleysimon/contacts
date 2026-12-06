@@ -139,13 +139,6 @@ fun HomeScreen(
                 )
             } else {
                 listOf(
-                    Hint(
-                        "OK",
-                        stringResource(R.string.hint_open),
-                        {
-                            state.contacts.getOrNull(selected)?.let { c -> callbacks.onOpen(c.id) }
-                        },
-                    ),
                     Hint("Call", stringResource(R.string.hint_new), callbacks.onNew),
                     Hint(
                         "*",
@@ -155,7 +148,6 @@ fun HomeScreen(
                         },
                     ),
                     Hint("#", stringResource(R.string.hint_search), callbacks.onSearch),
-                    Hint("1–9", stringResource(R.string.hint_jump)),
                 )
             },
         )

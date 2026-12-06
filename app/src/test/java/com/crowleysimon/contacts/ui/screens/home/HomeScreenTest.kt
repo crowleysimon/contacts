@@ -1,9 +1,13 @@
 package com.crowleysimon.contacts.ui.screens.home
 
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import com.crowleysimon.contacts.data.ContactSummary
 import com.crowleysimon.contacts.ui.ContactsUiState
 import com.crowleysimon.contacts.ui.nav.AppController
@@ -93,5 +97,36 @@ class HomeScreenTest {
 
         composeRule.runOnIdle { controller.handleKey(HardwareKey.Star) }
         assertEquals(Screen.Actions(7), navigator.current)
+    }
+
+    @Test
+    fun homeHintBarDropsOkAndJumpHints() {
+        val contacts = (1..8).map { summary(it.toLong(), "Contact $it") }
+
+        composeRule.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.WindowSize(DpSize(270.dp, 360.dp)),
+            ) {
+                ContactsTheme {
+                    HomeScreen(
+                        state = ContactsUiState(contacts = contacts),
+                        callbacks = HomeCallbacks(
+                            onOpen = { navigator.push(Screen.Detail(it)) },
+                            onNew = { navigator.push(Screen.Edit(null)) },
+                            onActions = { navigator.push(Screen.Actions(it)) },
+                            onSearch = { navigator.push(Screen.Search) },
+                        ),
+                        controller = controller,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-1–9").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-Call").assertIsDisplayed()
+        composeRule.onNodeWithTag("hint-*").assertIsDisplayed()
+        composeRule.onNodeWithTag("hint-#").assertIsDisplayed()
     }
 }
