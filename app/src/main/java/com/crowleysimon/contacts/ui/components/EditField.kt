@@ -29,6 +29,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.crowleysimon.contacts.ui.components.literalDigitChar
 import com.crowleysimon.family.ui.input.literalDigit
@@ -41,8 +42,8 @@ import com.crowleysimon.family.ui.input.literalDigit
 @Composable
 fun EditField(
     label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
     focusRequester: FocusRequester,
     onMoveFocus: (Int) -> Unit,
     onDone: () -> Unit = {},
@@ -53,7 +54,6 @@ fun EditField(
     onFocused: (Boolean) -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
-    var text by remember(value) { mutableStateOf(value) }
     val shape = RoundedCornerShape(14.dp)
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
         color = MaterialTheme.colorScheme.onSurface,
@@ -67,11 +67,8 @@ fun EditField(
             modifier = Modifier.padding(start = 12.dp, bottom = 3.dp),
         )
         BasicTextField(
-            value = text,
-            onValueChange = {
-                text = it
-                onValueChange(it)
-            },
+            value = value,
+            onValueChange = onValueChange,
             singleLine = true,
             textStyle = textStyle,
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -96,9 +93,7 @@ fun EditField(
                         null
                     }
                     if (digit != null) {
-                        val next = text + digit
-                        text = next
-                        onValueChange(next)
+                        onValueChange(TextFieldValue(value.text + digit))
                         return@onPreviewKeyEvent true
                     }
                     when (event.key) {

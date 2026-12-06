@@ -28,6 +28,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowleysimon.contacts.R
@@ -60,10 +61,18 @@ fun EditScreen(
     // The draft and its baselines survive process death; otherwise the restored
     // Edit destination would round-trip to a blank form.
     var initialized by rememberSaveable { mutableStateOf(existing == null && !loading) }
-    var name by rememberSaveable { mutableStateOf("") }
-    var phone by rememberSaveable { mutableStateOf("") }
-    var email by rememberSaveable { mutableStateOf("") }
-    var note by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(""))
+    }
+    var phone by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(""))
+    }
+    var email by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(""))
+    }
+    var note by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(""))
+    }
     var initialName by rememberSaveable { mutableStateOf("") }
     var initialPhone by rememberSaveable { mutableStateOf("") }
     var initialEmail by rememberSaveable { mutableStateOf("") }
@@ -80,14 +89,14 @@ fun EditScreen(
 
     LaunchedEffect(existing?.id) {
         if (!initialized && existing != null) {
-            name = existing.displayName
-            phone = existing.primaryPhone?.number.orEmpty()
-            email = existing.emails.firstOrNull()?.address.orEmpty()
-            note = existing.note.orEmpty()
-            initialName = name
-            initialPhone = phone
-            initialEmail = email
-            initialNote = note
+            name = TextFieldValue(existing.displayName)
+            phone = TextFieldValue(existing.primaryPhone?.number.orEmpty())
+            email = TextFieldValue(existing.emails.firstOrNull()?.address.orEmpty())
+            note = TextFieldValue(existing.note.orEmpty())
+            initialName = existing.displayName
+            initialPhone = existing.primaryPhone?.number.orEmpty()
+            initialEmail = existing.emails.firstOrNull()?.address.orEmpty()
+            initialNote = existing.note.orEmpty()
             initialized = true
         }
     }
@@ -96,15 +105,24 @@ fun EditScreen(
         if (initialized) focusRequesters.first().requestFocus()
     }
 
-    val dirty = if (existing == null) {
-        name.isNotBlank() || phone.isNotBlank() || email.isNotBlank() || note.isNotBlank()
+    fun draftIsDirty(): Boolean = if (existing == null) {
+        name.text.isNotBlank() || phone.text.isNotBlank() ||
+            email.text.isNotBlank() || note.text.isNotBlank()
     } else {
-        name != initialName || phone != initialPhone || email != initialEmail || note != initialNote
+        name.text != initialName || phone.text != initialPhone ||
+            email.text != initialEmail || note.text != initialNote
     }
+
+    val dirty = draftIsDirty()
 
     fun saveNow() {
         if (saving) return
-        val draft = ContactDraft(name, phone, email, note).normalized()
+        val draft = ContactDraft(
+            name.text,
+            phone.text,
+            email.text,
+            note.text,
+        ).normalized()
         if (!draft.isSavable()) {
             errorRes = R.string.edit_error_name_or_phone
             return
@@ -145,7 +163,7 @@ fun EditScreen(
     DisposableEffect(controller, focusedField) {
         if (focusedField == 1) {
             controller?.setDigitHandler(owner) { digit ->
-                phone = phone + digit
+                phone = TextFieldValue(phone.text + digit)
                 true
             }
         } else {
@@ -154,7 +172,10 @@ fun EditScreen(
         onDispose { controller?.clearDigitHandler(owner) }
     }
 
-    BackHandler(enabled = dirty && !saving) { discard = true }
+    BackHandler {
+        if (saving) return@BackHandler
+        if (draftIsDirty()) discard = true else onBack()
+    }
 
     LaunchedEffect(discard, focusedFields) {
         controller?.hardwareShortcutsEnabled = !discard && focusedFields.isEmpty()

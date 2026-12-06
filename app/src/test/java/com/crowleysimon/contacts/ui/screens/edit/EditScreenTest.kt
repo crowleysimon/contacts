@@ -1,12 +1,23 @@
 package com.crowleysimon.contacts.ui.screens.edit
 
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.remember
 import androidx.compose.ui.input.key.Key
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.platform.PlatformTextInputSession
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.PlatformTextInputMethodTestOverride
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.requestFocus
@@ -16,6 +27,7 @@ import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.theme.ContactsTheme
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,6 +35,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 
 @RunWith(RobolectricTestRunner::class)
@@ -205,5 +219,66 @@ class EditScreenTest {
         composeRule.onNodeWithTag("edit-validation-error").assertTextContains(
             "Enter a name or a phone number"
         )
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun backOnComposingNameShowsDiscardDialogAndKeepsEditor() {
+        var outerPopped = false
+        lateinit var session: ComposingTextInputSession
+        lateinit var dispatcher: OnBackPressedDispatcher
+
+        composeRule.setContent {
+            val hostView = LocalView.current
+            val inputSession = remember { ComposingTextInputSession(hostView) }
+            session = inputSession
+            dispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            ContactsTheme {
+                PlatformTextInputMethodTestOverride(inputSession) {
+                    // Mirrors ContactsShell: Back only reaches this when the
+                    // editor declines to handle it.
+                    BackHandler { outerPopped = true }
+                    EditScreen(
+                        existing = null,
+                        loading = false,
+                        missing = false,
+                        save = { Result.success(1L) },
+                        onSaved = {},
+                        onBack = {},
+                        controller = controller,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").requestFocus()
+        composeRule.waitUntil(5_000L) { session.connection != null }
+
+        // Compose the name and press Back before a recomposition can update
+        // the BackHandler; the editor must still see the current draft.
+        composeRule.runOnUiThread {
+            session.connection!!.setComposingText("Dirty", 1)
+            dispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Discard changes?").assertExists()
+        assertFalse("Back fell through to the navigator", outerPopped)
+        composeRule.onNodeWithTag("edit-screen").assertExists()
+    }
+}
+
+private class ComposingTextInputSession(
+    private val hostView: View,
+) : PlatformTextInputSession {
+    @Volatile
+    var connection: InputConnection? = null
+        private set
+
+    override val view: View get() = hostView
+
+    override suspend fun startInputMethod(request: PlatformTextInputMethodRequest): Nothing {
+        connection = request.createInputConnection(EditorInfo())
+        awaitCancellation()
     }
 }
