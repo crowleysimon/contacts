@@ -117,9 +117,19 @@ fun SearchScreen(
         latestCallbacks.onAppend(digit.toString())
     }
 
+    var entered by rememberSaveable { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
-        fieldFocus.requestFocus()
-        keyboard?.show()
+        if (!entered) {
+            entered = true
+            fieldFocus.requestFocus()
+            keyboard?.show()
+        } else if (query.isNotBlank()) {
+            resultsFocus.requestFocus()
+        } else {
+            fieldFocus.requestFocus()
+            keyboard?.show()
+        }
     }
     LaunchedEffect(results.size) {
         if (selected !in results.indices) selected = 0

@@ -1,9 +1,15 @@
 package com.crowleysimon.contacts.ui.screens.search
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -143,5 +149,50 @@ class SearchScreenTest {
         }
 
         composeRule.onNodeWithText("No contacts match").assertExists()
+    }
+
+    @Test
+    fun `revisiting search with a query restores results focus instead of reopening the field`() {
+        var showSearch by mutableStateOf(true)
+        composeRule.setContent {
+            ContactsTheme {
+                val holder = rememberSaveableStateHolder()
+                if (showSearch) {
+                    holder.SaveableStateProvider("search") {
+                        SearchScreen(
+                            query = "al",
+                            results = listOf(summary(11, "Alice"), summary(12, "Alan")),
+                            callbacks = SearchCallbacks(
+                                onQueryChange = {},
+                                onOpen = {},
+                                onActions = {},
+                                onClose = {},
+                            ),
+                        )
+                    }
+                } else {
+                    holder.SaveableStateProvider("detail") {
+                        Box(modifier = Modifier.testTag("detail-placeholder"))
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search-field").assertIsFocused()
+
+        composeRule.onNodeWithTag("search-field").performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search-field").assertIsNotFocused()
+
+        composeRule.runOnIdle { showSearch = false }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("detail-placeholder").assertExists()
+
+        composeRule.runOnIdle { showSearch = true }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search-field").assertIsNotFocused()
+        composeRule.onNodeWithText("Field").assertExists()
     }
 }
