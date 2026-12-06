@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -89,10 +90,14 @@ fun EditScreen(
 
     LaunchedEffect(existing?.id) {
         if (!initialized && existing != null) {
-            name = TextFieldValue(existing.displayName)
-            phone = TextFieldValue(existing.primaryPhone?.number.orEmpty())
-            email = TextFieldValue(existing.emails.firstOrNull()?.address.orEmpty())
-            note = TextFieldValue(existing.note.orEmpty())
+            // Prefilled fields select the seed so the first key replaces the
+            // old value instead of splicing into it.
+            fun prefilled(text: String) =
+                TextFieldValue(text, selection = TextRange(0, text.length))
+            name = prefilled(existing.displayName)
+            phone = prefilled(existing.primaryPhone?.number.orEmpty())
+            email = prefilled(existing.emails.firstOrNull()?.address.orEmpty())
+            note = prefilled(existing.note.orEmpty())
             initialName = existing.displayName
             initialPhone = existing.primaryPhone?.number.orEmpty()
             initialEmail = existing.emails.firstOrNull()?.address.orEmpty()

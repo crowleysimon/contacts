@@ -126,6 +126,44 @@ class EditScreenTest {
     }
 
     @Test
+    fun typingIntoAPrefilledNameReplacesTheSeed() {
+        var captured: ContactDraft? = null
+
+        composeRule.setContent {
+            ContactsTheme {
+                EditScreen(
+                    existing = contact(
+                        id = 4,
+                        name = "Alice Smith",
+                        phone = "0400 111 222",
+                    ),
+                    loading = false,
+                    missing = false,
+                    save = { draft ->
+                        captured = draft
+                        Result.success(4L)
+                    },
+                    onSaved = {},
+                    onBack = {},
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // The editor opens the existing name with the whole seed selected, so
+        // the first key the IME delivers replaces it instead of splicing in.
+        composeRule.onNodeWithTag("field-name").performTextInput("B")
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            keyDown(Key.DirectionCenter)
+            keyUp(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
+
+        assertEquals("B", captured?.name)
+    }
+
+    @Test
     fun draftSurvivesSavedInstanceStateRestore() {
         val restorationTester = StateRestorationTester(composeRule)
         restorationTester.setContent {
