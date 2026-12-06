@@ -1,5 +1,6 @@
 package com.crowleysimon.contacts.ui.screens.actions
 
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -81,6 +82,30 @@ class ActionsScreenTest {
 
         composeRule.waitForIdle()
         assertEquals(9L, deleted)
+    }
+
+    @Test
+    fun `delete confirmation survives saved instance state restore`() {
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent {
+            ContactsTheme {
+                ActionsScreen(
+                    state = ContactUiState.Loaded(contact(id = 9, name = "Alice", phone = "0400")),
+                    onToggleFavorite = { _, _ -> },
+                    onDelete = {},
+                    onEdit = {},
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Delete").performClick()
+        composeRule.onNodeWithText("Delete contact?").assertExists()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeRule.onNodeWithText("Delete contact?").assertExists()
     }
 
     @Test

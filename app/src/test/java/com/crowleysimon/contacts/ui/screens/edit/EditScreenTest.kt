@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.requestFocus
@@ -149,6 +150,33 @@ class EditScreenTest {
 
         composeRule.onNodeWithTag("field-name").assertTextContains("Alice")
         composeRule.onNodeWithTag("field-phone").assertTextContains("0400 111 222")
+    }
+
+    @Test
+    fun discardConfirmationSurvivesSavedInstanceStateRestore() {
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent {
+            ContactsTheme {
+                EditScreen(
+                    existing = null,
+                    loading = false,
+                    missing = false,
+                    save = { Result.success(1L) },
+                    onSaved = {},
+                    onBack = {},
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("field-name").performTextInput("Alice")
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        composeRule.onNodeWithText("Discard changes?").assertExists()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeRule.onNodeWithText("Discard changes?").assertExists()
     }
 
     @Test

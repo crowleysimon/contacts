@@ -95,7 +95,7 @@ fun ActionsScreen(
     val context = LocalContext.current
     val items = remember(contact) { contact?.let(::actionItems) ?: emptyList() }
     var selected by rememberSaveable(contact?.id) { mutableIntStateOf(0) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val owner = remember { Any() }
     val latestItems by rememberUpdatedState(items)
     val latestSelected by rememberUpdatedState(selected)

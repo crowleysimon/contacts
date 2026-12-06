@@ -79,7 +79,7 @@ fun EditScreen(
     var initialNote by rememberSaveable { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
-    var discard by remember { mutableStateOf(false) }
+    var discard by rememberSaveable { mutableStateOf(false) }
     var focusedField by remember { mutableIntStateOf(0) }
     var focusedFields by remember { mutableStateOf(emptySet<Int>()) }
 
