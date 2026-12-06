@@ -477,7 +477,7 @@ class SystemContactsRepository @Inject constructor(
         return titles.distinct().sorted()
     }
 
-    private data class RawContactRow(
+    internal data class RawContactRow(
         val id: Long,
         val accountLabel: String,
         val readOnly: Boolean,
@@ -493,7 +493,7 @@ class SystemContactsRepository @Inject constructor(
         return queryRawContacts(contactId, includeReadOnly = false)
     }
 
-    private fun queryRawContacts(contactId: Long, includeReadOnly: Boolean): List<RawContactRow> {
+    internal fun queryRawContacts(contactId: Long, includeReadOnly: Boolean): List<RawContactRow> {
         val projection = if (includeReadOnly) {
             arrayOf(
                 RawContacts._ID,
