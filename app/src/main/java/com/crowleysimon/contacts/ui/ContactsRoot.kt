@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +48,13 @@ import com.crowleysimon.contacts.ui.screens.search.SearchRoute
 /** The app-wide controller, provided once in MainActivity. */
 val LocalAppController = staticCompositionLocalOf<AppController> { error("No app controller") }
 
+/**
+ * Whether contact writes are allowed, kept live by [ContactsRoot]. Null means
+ * the screen is composed on its own (a preview or a test), so it checks the
+ * context's WRITE_CONTACTS grant directly.
+ */
+val LocalCanWriteContacts = compositionLocalOf<Boolean?> { null }
+
 @Composable
 fun ContactsRoot(
     navigator: Navigator,
@@ -55,6 +64,7 @@ fun ContactsRoot(
     val context = LocalContext.current
     val viewModel: ContactsViewModel = hiltViewModel()
     var granted by remember { mutableStateOf(context.hasReadContacts()) }
+    var writable by remember { mutableStateOf(context.hasWriteContacts()) }
     var asked by rememberSaveable { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -64,6 +74,7 @@ fun ContactsRoot(
         val now = context.hasReadContacts()
         if (now && !granted) viewModel.refresh()
         granted = now
+        writable = context.hasWriteContacts()
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -75,6 +86,7 @@ fun ContactsRoot(
                     if (now) viewModel.refresh()
                     granted = now
                 }
+                writable = context.hasWriteContacts()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -113,7 +125,13 @@ fun ContactsRoot(
                 controller = controller,
             )
         } else {
-            ContactsShell(navigator = navigator, controller = controller, viewModel = viewModel)
+            CompositionLocalProvider(LocalCanWriteContacts provides writable) {
+                ContactsShell(
+                    navigator = navigator,
+                    controller = controller,
+                    viewModel = viewModel,
+                )
+            }
         }
     }
 }
@@ -172,4 +190,8 @@ private fun ContactsShell(
 
 private fun android.content.Context.hasReadContacts(): Boolean =
     ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) ==
+        PackageManager.PERMISSION_GRANTED
+
+internal fun android.content.Context.hasWriteContacts(): Boolean =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CONTACTS) ==
         PackageManager.PERMISSION_GRANTED

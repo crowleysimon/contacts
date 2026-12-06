@@ -12,6 +12,7 @@
     <string name="list_subtitle">%1$d contacts</string>
     <string name="list_empty_title">No contacts yet</string>
     <string name="list_empty_subtitle">Press Call to add one, or # to search</string>
+    <string name="list_empty_subtitle_read_only">Press # to search</string>
     <string name="list_loading">Loading contacts…</string>
     <string name="list_error">Could not read contacts</string>
     <string name="contact_unnamed">(No name)</string>
@@ -25,6 +26,7 @@
     <string name="permission_denied_body">Allow contacts access in Settings to see and edit your address book.</string>
     <string name="permission_grant">Grant access</string>
     <string name="permission_open_settings">Open settings</string>
+    <string name="permission_write_denied">Contacts are view-only. Allow contacts access in Settings to add or edit.</string>
 
     <!-- Hints -->
     <string name="hint_open">Open</string>
@@ -82,6 +84,7 @@
     <string name="edit_error_name_or_phone">Enter a name or a phone number</string>
     <string name="edit_error_read_only">This contact is read-only and cannot be saved</string>
     <string name="edit_error_save">Could not save the contact</string>
+    <string name="edit_write_denied">Contacts are view-only. Allow contacts access in Settings to save.</string>
     <string name="edit_discard_title">Discard changes?</string>
     <string name="edit_discard_message">Your edits to this contact will be lost.</string>
     <string name="edit_discard_confirm">Discard</string>

@@ -4,7 +4,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,12 +19,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowleysimon.contacts.R
 import com.crowleysimon.contacts.ui.ContactsUiState
 import com.crowleysimon.contacts.ui.ContactsViewModel
+import com.crowleysimon.contacts.ui.LocalCanWriteContacts
+import com.crowleysimon.contacts.ui.hasWriteContacts
 import com.crowleysimon.contacts.ui.components.ContactRow
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
@@ -47,11 +54,15 @@ fun HomeScreen(
     controller: AppController? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val contextCanWrite = remember(context) { context.hasWriteContacts() }
+    val canWrite = LocalCanWriteContacts.current ?: contextCanWrite
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val owner = remember { Any() }
     val latestContacts by rememberUpdatedState(state.contacts)
     val latestSelected by rememberUpdatedState(selected)
     val latestCallbacks by rememberUpdatedState(callbacks)
+    val latestCanWrite by rememberUpdatedState(canWrite)
     val indexById = remember(state.contacts) {
         state.contacts.mapIndexed { index, contact -> contact.id to index }.toMap()
     }
@@ -64,6 +75,7 @@ fun HomeScreen(
         controller?.setKeyOverride(owner) { key ->
             when (key) {
                 HardwareKey.Call -> {
+                    if (!latestCanWrite) return@setKeyOverride false
                     latestCallbacks.onNew()
                     true
                 }
@@ -89,6 +101,16 @@ fun HomeScreen(
             title = stringResource(R.string.title_contacts),
             subtitle = stringResource(R.string.list_subtitle, state.contacts.size),
         )
+        if (!canWrite) {
+            Text(
+                text = stringResource(R.string.permission_write_denied),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(horizontal = 20.dp, vertical = 4.dp)
+                    .testTag("home-write-denied"),
+            )
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -107,7 +129,13 @@ fun HomeScreen(
 
                 state.contacts.isEmpty() -> EmptyState(
                     title = stringResource(R.string.list_empty_title),
-                    subtitle = stringResource(R.string.list_empty_subtitle),
+                    subtitle = stringResource(
+                        if (canWrite) {
+                            R.string.list_empty_subtitle
+                        } else {
+                            R.string.list_empty_subtitle_read_only
+                        },
+                    ),
                     modifier = Modifier.align(Alignment.Center),
                 )
 
@@ -131,24 +159,30 @@ fun HomeScreen(
             }
         }
         HintBar(
-            hints = if (state.contacts.isEmpty()) {
-                listOf(
-                    Hint("OK", stringResource(R.string.hint_new), callbacks.onNew),
-                    Hint("Call", stringResource(R.string.hint_new), callbacks.onNew),
-                    Hint("#", stringResource(R.string.hint_search), callbacks.onSearch),
-                )
-            } else {
-                listOf(
-                    Hint("Call", stringResource(R.string.hint_new), callbacks.onNew),
-                    Hint(
-                        "*",
-                        stringResource(R.string.hint_actions),
-                        {
-                            state.contacts.getOrNull(selected)?.let { c -> callbacks.onActions(c.id) }
-                        },
-                    ),
-                    Hint("#", stringResource(R.string.hint_search), callbacks.onSearch),
-                )
+            hints = buildList {
+                if (state.contacts.isEmpty()) {
+                    if (canWrite) {
+                        add(Hint("OK", stringResource(R.string.hint_new), callbacks.onNew))
+                        add(Hint("Call", stringResource(R.string.hint_new), callbacks.onNew))
+                    }
+                    add(Hint("#", stringResource(R.string.hint_search), callbacks.onSearch))
+                } else {
+                    if (canWrite) {
+                        add(Hint("Call", stringResource(R.string.hint_new), callbacks.onNew))
+                    }
+                    add(
+                        Hint(
+                            "*",
+                            stringResource(R.string.hint_actions),
+                            {
+                                state.contacts.getOrNull(selected)?.let { c ->
+                                    callbacks.onActions(c.id)
+                                }
+                            },
+                        ),
+                    )
+                    add(Hint("#", stringResource(R.string.hint_search), callbacks.onSearch))
+                }
             },
         )
     }

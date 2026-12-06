@@ -7,8 +7,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.crowleysimon.contacts.ui.ContactUiState
 import com.crowleysimon.contacts.ui.contact
+import com.crowleysimon.contacts.ui.testing.grantWriteContacts
 import com.crowleysimon.contacts.ui.theme.ContactsTheme
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +20,11 @@ import org.robolectric.RobolectricTestRunner
 class ActionsScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Before
+    fun grantWritePermission() {
+        grantWriteContacts()
+    }
 
     @Test
     fun `read-only contacts hide Edit and Delete`() {

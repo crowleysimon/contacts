@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -37,7 +38,9 @@ import com.crowleysimon.contacts.data.Contact
 import com.crowleysimon.contacts.data.ContactDraft
 import com.crowleysimon.contacts.ui.ContactUiState
 import com.crowleysimon.contacts.ui.ContactsViewModel
+import com.crowleysimon.contacts.ui.LocalCanWriteContacts
 import com.crowleysimon.contacts.ui.components.EditField
+import com.crowleysimon.contacts.ui.hasWriteContacts
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
 import com.crowleysimon.contacts.ui.nav.Navigator
@@ -59,6 +62,9 @@ fun EditScreen(
     controller: AppController? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val contextCanWrite = remember(context) { context.hasWriteContacts() }
+    val canWrite = LocalCanWriteContacts.current ?: contextCanWrite
     // The draft and its baselines survive process death; otherwise the restored
     // Edit destination would round-trip to a blank form.
     var initialized by rememberSaveable { mutableStateOf(existing == null && !loading) }
@@ -127,6 +133,7 @@ fun EditScreen(
 
     fun saveNow() {
         if (saving) return
+        if (!canWrite) return
         val draft = ContactDraft(
             name.text,
             phone.text,
@@ -223,6 +230,16 @@ fun EditScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 4.dp),
                 ) {
+                    if (!canWrite) {
+                        Text(
+                            text = stringResource(R.string.edit_write_denied),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(horizontal = 20.dp, vertical = 6.dp)
+                                .testTag("edit-write-denied"),
+                        )
+                    }
                     errorRes?.let { res ->
                         Text(
                             text = stringResource(res),
@@ -289,7 +306,9 @@ fun EditScreen(
                 }
                 HintBar(
                     hints = buildList {
-                        add(Hint("OK", stringResource(R.string.hint_save), ::saveNow))
+                        if (canWrite) {
+                            add(Hint("OK", stringResource(R.string.hint_save), ::saveNow))
+                        }
                         add(
                             Hint(
                                 "Back",

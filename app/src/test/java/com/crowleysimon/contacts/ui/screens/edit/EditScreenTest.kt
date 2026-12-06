@@ -32,12 +32,14 @@ import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
 import com.crowleysimon.contacts.ui.nav.Navigator
+import com.crowleysimon.contacts.ui.testing.grantWriteContacts
 import com.crowleysimon.contacts.ui.theme.ContactsTheme
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +53,11 @@ class EditScreenTest {
     val composeRule = createComposeRule()
 
     private val controller = AppController(Navigator())
+
+    @Before
+    fun grantWritePermission() {
+        grantWriteContacts()
+    }
 
     @Test
     fun callIsDisabledWhileFieldFocusedAndOkSavesDraft() {

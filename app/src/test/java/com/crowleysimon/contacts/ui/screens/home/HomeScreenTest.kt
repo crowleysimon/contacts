@@ -14,8 +14,10 @@ import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
+import com.crowleysimon.contacts.ui.testing.grantWriteContacts
 import com.crowleysimon.contacts.ui.theme.ContactsTheme
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +30,11 @@ class HomeScreenTest {
 
     private val navigator = Navigator()
     private val controller = AppController(navigator)
+
+    @Before
+    fun grantWritePermission() {
+        grantWriteContacts()
+    }
 
     private fun summary(id: Long, name: String, phone: String? = null, starred: Boolean = false) =
         ContactSummary(

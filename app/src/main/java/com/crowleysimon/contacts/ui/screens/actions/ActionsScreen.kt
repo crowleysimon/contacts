@@ -31,6 +31,8 @@ import com.crowleysimon.contacts.data.Contact
 import com.crowleysimon.contacts.ui.ContactIntents
 import com.crowleysimon.contacts.ui.ContactUiState
 import com.crowleysimon.contacts.ui.ContactsViewModel
+import com.crowleysimon.contacts.ui.LocalCanWriteContacts
+import com.crowleysimon.contacts.ui.hasWriteContacts
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
 import com.crowleysimon.contacts.ui.nav.Navigator
@@ -68,13 +70,13 @@ private sealed interface ActionItem {
     }
 }
 
-private fun actionItems(contact: Contact): List<ActionItem> = buildList {
-    add(ActionItem.Favorite(contact.starred))
+private fun actionItems(contact: Contact, canWrite: Boolean): List<ActionItem> = buildList {
+    if (canWrite) add(ActionItem.Favorite(contact.starred))
     contact.primaryPhone?.let {
         add(ActionItem.Dial(it.number))
         add(ActionItem.Message(it.number))
     }
-    if (!contact.readOnly) {
+    if (canWrite && !contact.readOnly) {
         add(ActionItem.Edit)
         add(ActionItem.Delete)
     }
@@ -93,7 +95,11 @@ fun ActionsScreen(
 ) {
     val contact = (state as? ContactUiState.Loaded)?.contact
     val context = LocalContext.current
-    val items = remember(contact) { contact?.let(::actionItems) ?: emptyList() }
+    val contextCanWrite = remember(context) { context.hasWriteContacts() }
+    val canWrite = LocalCanWriteContacts.current ?: contextCanWrite
+    val items = remember(contact, canWrite) {
+        contact?.let { actionItems(it, canWrite) } ?: emptyList()
+    }
     var selected by rememberSaveable(contact?.id) { mutableIntStateOf(0) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val owner = remember { Any() }
