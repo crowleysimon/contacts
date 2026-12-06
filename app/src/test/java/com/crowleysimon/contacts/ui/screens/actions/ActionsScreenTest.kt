@@ -105,4 +105,29 @@ class ActionsScreenTest {
         composeRule.waitForIdle()
         assertEquals(3L to false, fav)
     }
+
+    @Test
+    fun `hint OK fires the selected row's action`() {
+        var toggled: Pair<Long, Boolean>? = null
+        composeRule.setContent {
+            ContactsTheme {
+                ActionsScreen(
+                    state = ContactUiState.Loaded(
+                        contact(id = 7, name = "Alice", phone = "0400", starred = false),
+                    ),
+                    onToggleFavorite = { id, value -> toggled = id to value },
+                    onDelete = {},
+                    onEdit = {},
+                    onBack = {},
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("hint-OK").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(7L to true, toggled)
+    }
 }

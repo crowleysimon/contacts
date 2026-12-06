@@ -1,8 +1,8 @@
 package com.crowleysimon.contacts.ui.screens.edit
 
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.Config
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule

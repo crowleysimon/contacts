@@ -219,11 +219,26 @@ fun ActionsScreen(
             }
         }
         HintBar(
-            hints = listOf(
-                Hint("OK", stringResource(R.string.hint_choose)),
-                Hint("Call", stringResource(R.string.hint_choose)),
-                Hint("Back", stringResource(R.string.hint_back), onBack),
-            ),
+            hints = buildList {
+                val selectedItem = latestItems.getOrNull(latestSelected)
+                if (selectedItem != null) {
+                    add(
+                        Hint(
+                            "OK",
+                            stringResource(R.string.hint_choose),
+                            { activate(selectedItem) },
+                        ),
+                    )
+                    add(
+                        Hint(
+                            "Call",
+                            stringResource(R.string.hint_choose),
+                            { activate(selectedItem) },
+                        ),
+                    )
+                }
+                add(Hint("Back", stringResource(R.string.hint_back), onBack))
+            },
         )
     }
 

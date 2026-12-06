@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
+import org.robolectric.shadows.ShadowContentResolver
 
 @RunWith(RobolectricTestRunner::class)
 class RawContactReadOnlyTest {
@@ -55,7 +55,7 @@ return MatrixCursor(projection ?: arrayOf(RawContacts._ID, RawContacts.ACCOUNT_N
         }
         val info = android.content.pm.ProviderInfo().apply { authority = ContactsContract.AUTHORITY }
         provider.attachInfo(context, info)
-        Shadows.shadowOf(context.contentResolver).registerProviderInternal(ContactsContract.AUTHORITY, provider)
+        ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, provider)
 
         val repo = SystemContactsRepository(context)
         val method = SystemContactsRepository::class.java.getDeclaredMethod(
