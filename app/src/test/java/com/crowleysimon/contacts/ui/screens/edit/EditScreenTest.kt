@@ -440,6 +440,36 @@ class EditScreenTest {
     }
 }
 
+    @Test
+    fun typingDigitTwoIntoNameFieldLiteralisesAsTwo() {
+        var captured: ContactDraft? = null
+        composeRule.setContent {
+            ContactsTheme {
+                EditScreen(
+                    existing = null,
+                    loading = false,
+                    missing = false,
+                    save = { draft ->
+                        captured = draft
+                        Result.success(1L)
+                    },
+                    onSaved = {},
+                    onBack = {},
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").requestFocus()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            keyDown(Key.Two)
+        }
+        composeRule.waitForIdle()
+        assertEquals("2", captured?.name)
+    }
+}
+
 private class ComposingTextInputSession(
     private val hostView: View,
 ) : PlatformTextInputSession {

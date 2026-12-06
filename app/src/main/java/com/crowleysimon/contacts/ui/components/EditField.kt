@@ -87,11 +87,7 @@ fun EditField(
                 }
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val digit = if (numeric) {
-                        event.nativeKeyEvent.literalDigitChar() ?: event.key.literalDigit()
-                    } else {
-                        null
-                    }
+                    val digit = event.nativeKeyEvent.literalDigitChar() ?: event.key.literalDigit()
                     if (digit != null) {
                         onValueChange(TextFieldValue(value.text + digit))
                         return@onPreviewKeyEvent true

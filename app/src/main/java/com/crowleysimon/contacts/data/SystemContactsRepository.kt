@@ -88,7 +88,7 @@ class SystemContactsRepository @Inject constructor(
                 .build()
             val displayName = clean.name.ifBlank { clean.phone }
             ops += dataInsert(0, StructuredName.CONTENT_ITEM_TYPE) {
-                put(StructuredName.DISPLAY_NAME, displayName)
+                putAll(structuredNameValues(displayName))
             }
             if (clean.phone.isNotEmpty()) {
                 ops += dataInsert(0, Phone.CONTENT_ITEM_TYPE) {
@@ -130,8 +130,8 @@ class SystemContactsRepository @Inject constructor(
                 mimeType = StructuredName.CONTENT_ITEM_TYPE,
                 rowId = rows[StructuredName.CONTENT_ITEM_TYPE]?.firstOrNull()?.id,
                 rawId = rawId,
-                values = ContentValues().apply { put(StructuredName.DISPLAY_NAME, displayName) },
-              )
+                values = structuredNameValues(displayName),
+            )
             // The editor seeded its phone from the aggregate's primary number;
             // rewriting any other row would change the wrong number.
             val seededPhone = loadPhones(id).firstOrNull()?.number
@@ -679,6 +679,22 @@ internal data class DataValueRow(
     val value: String?,
     val isPrimary: Boolean,
 )
+
+/**
+ * Writes the user's typed name as both DISPLAY_NAME and GIVEN_NAME. The
+ * provider re-splits DISPLAY_NAME on commas into family/given components and
+ * rebuilds DISPLAY_NAME_PRIMARY from them, so a literal "Smith, John" would be
+ * read back as "John Smith". Pinning the whole value in GIVEN_NAME (and
+ * clearing the other components) leaves nothing to split.
+ */
+internal fun structuredNameValues(displayName: String): ContentValues = ContentValues().apply {
+    put(StructuredName.DISPLAY_NAME, displayName)
+    put(StructuredName.GIVEN_NAME, displayName)
+    putNull(StructuredName.FAMILY_NAME)
+    putNull(StructuredName.MIDDLE_NAME)
+    putNull(StructuredName.PREFIX)
+    putNull(StructuredName.SUFFIX)
+}
 
 /**
  * Picks the row the editor's single field was seeded from. Rows arrive ordered
