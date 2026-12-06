@@ -3,11 +3,15 @@ package com.crowleysimon.contacts.ui.screens.search
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import com.crowleysimon.contacts.data.ContactSummary
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.Navigator
@@ -89,6 +93,36 @@ class SearchScreenTest {
         composeRule.waitForIdle()
 
         assertEquals("04223", query)
+    }
+
+    @Test
+    fun `hardware Back erases the last search character`() {
+        var query by mutableStateOf("")
+
+        composeRule.setContent {
+            ContactsTheme {
+                SearchScreen(
+                    query = query,
+                    results = emptyList(),
+                    callbacks = SearchCallbacks(
+                        onQueryChange = { query = it },
+                        onOpen = {},
+                        onActions = {},
+                        onClose = {},
+                    ),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search-field").performTextInput("dave")
+        composeRule.onNodeWithTag("search-field").requestFocus()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search-field").performKeyInput { pressKey(Key.Back) }
+        composeRule.waitForIdle()
+
+        assertEquals("dav", query)
     }
 
     @Test

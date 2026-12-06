@@ -215,6 +215,19 @@ fun SearchScreen(
                         }
                         return@onPreviewKeyEvent true
                     }
+                    if (event.key == Key.Back && fieldValue.text.isNotEmpty()) {
+                        // Back is the erase key, as the hint bar and a TT9
+                        // backspace mapping promise. Drop one character and
+                        // keep the IME and BackHandler out of it; once the
+                        // field is empty Back falls through to hide the
+                        // keyboard and then close Search.
+                        if (event.type == KeyEventType.KeyDown &&
+                            isInitialPress(event.nativeKeyEvent.repeatCount)
+                        ) {
+                            replaceQuery(fieldValue.text.dropLast(1))
+                        }
+                        return@onPreviewKeyEvent true
+                    }
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {
                         Key.DirectionDown -> {
