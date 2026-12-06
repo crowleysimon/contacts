@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import com.crowleysimon.contacts.data.Contact
 import com.crowleysimon.contacts.data.ContactDraft
@@ -462,7 +463,14 @@ class EditScreenTest {
         composeRule.onNodeWithTag("field-name").requestFocus()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("field-name").performKeyInput {
-            keyDown(Key.Two)
+            pressKey(Key.Two)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").assertTextContains("2")
+
+        // Saving proves the literal digit, not a T9-mapped letter, reached the draft.
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            pressKey(Key.DirectionCenter)
         }
         composeRule.waitForIdle()
         assertEquals("2", captured?.name)
