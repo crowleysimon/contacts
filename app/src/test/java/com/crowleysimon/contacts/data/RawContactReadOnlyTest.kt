@@ -46,7 +46,8 @@ class RawContactReadOnlyTest {
                 if (projection?.contains(RawContacts.RAW_CONTACT_IS_READ_ONLY) == true) {
                     throw IllegalArgumentException("Invalid column ${RawContacts.RAW_CONTACT_IS_READ_ONLY}")
                 }
-                return MatrixCursor(projection ?: arrayOf(RawContacts._ID, RawContacts.ACCOUNT_NAME, RawContacts.ACCOUNT_TYPE)).apply {
+                @Suppress("TYPE_INTERSECTION_AS_REIFIED_ERROR")
+return MatrixCursor(projection ?: arrayOf(RawContacts._ID, RawContacts.ACCOUNT_NAME, RawContacts.ACCOUNT_TYPE)).apply {
                     addRow(arrayOf(1L, "ro@gmail.com", "com.google"))
                     addRow(arrayOf(2L, null, null))
                 }
