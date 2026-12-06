@@ -6,13 +6,17 @@ import android.view.inputmethod.InputConnection
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.platform.PlatformTextInputSession
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.PlatformTextInputMethodTestOverride
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,6 +26,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.requestFocus
+import com.crowleysimon.contacts.data.Contact
 import com.crowleysimon.contacts.data.ContactDraft
 import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.AppController
@@ -215,6 +220,100 @@ class EditScreenTest {
         restorationTester.emulateSavedInstanceStateRestore()
 
         composeRule.onNodeWithText("Discard changes?").assertExists()
+    }
+
+    @Test
+    fun focusReturnsToTheNameFieldWhenRowsComposeAfterRecreation() {
+        val restorationTester = StateRestorationTester(composeRule)
+        var loading by mutableStateOf(true)
+        var existing by mutableStateOf<Contact?>(null)
+
+        restorationTester.setContent {
+            ContactsTheme {
+                EditScreen(
+                    existing = existing,
+                    loading = loading,
+                    missing = false,
+                    save = { Result.success(4L) },
+                    onSaved = {},
+                    onBack = {},
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // The contact arrives and the editor fills; Name takes focus.
+        composeRule.runOnIdle {
+            existing = contact(id = 4, name = "Alice Smith")
+            loading = false
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").assertIsFocused()
+
+        // A configuration change restarts the route on its Loading frame while
+        // rememberSaveable carries the initialized editor across.
+        composeRule.runOnIdle {
+            existing = null
+            loading = true
+        }
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit-loading").assertExists()
+
+        // The contact arrives again; the field rows re-enter composition.
+        composeRule.runOnIdle {
+            existing = contact(id = 4, name = "Alice Smith")
+            loading = false
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("field-name").assertIsFocused()
+    }
+
+    @Test
+    fun focusReturnsToThePreviouslyFocusedFieldAfterRecreation() {
+        val restorationTester = StateRestorationTester(composeRule)
+        var loading by mutableStateOf(true)
+        var existing by mutableStateOf<Contact?>(null)
+
+        restorationTester.setContent {
+            ContactsTheme {
+                EditScreen(
+                    existing = existing,
+                    loading = loading,
+                    missing = false,
+                    save = { Result.success(4L) },
+                    onSaved = {},
+                    onBack = {},
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            existing = contact(id = 4, name = "Alice Smith")
+            loading = false
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-phone").requestFocus()
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            existing = null
+            loading = true
+        }
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            existing = contact(id = 4, name = "Alice Smith")
+            loading = false
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("field-phone").assertIsFocused()
     }
 
     @Test

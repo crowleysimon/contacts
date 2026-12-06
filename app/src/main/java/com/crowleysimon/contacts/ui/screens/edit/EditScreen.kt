@@ -81,7 +81,7 @@ fun EditScreen(
     var saving by remember { mutableStateOf(false) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
     var discard by rememberSaveable { mutableStateOf(false) }
-    var focusedField by remember { mutableIntStateOf(0) }
+    var focusedField by rememberSaveable { mutableIntStateOf(0) }
     var focusedFields by remember { mutableStateOf(emptySet<Int>()) }
 
     val focusRequesters = remember { List(4) { FocusRequester() } }
@@ -106,8 +106,13 @@ fun EditScreen(
         }
     }
 
-    LaunchedEffect(initialized) {
-        if (initialized) focusRequesters.first().requestFocus()
+    LaunchedEffect(loading, initialized) {
+        // A restored editor starts on the Loading frame, before the field rows
+        // are composed, so wait for them and refocus the field that had focus.
+        if (initialized && !loading && !missing) {
+            focusRequesters[focusedField.coerceIn(0, focusRequesters.lastIndex)]
+                .requestFocus()
+        }
     }
 
     fun draftIsDirty(): Boolean = if (existing == null) {
