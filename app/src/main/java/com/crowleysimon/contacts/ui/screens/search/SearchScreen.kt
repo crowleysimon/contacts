@@ -165,16 +165,25 @@ fun SearchScreen(
                 HardwareKey.Pound -> false
             }
         }
-        controller?.setDigitHandler(owner) { digit ->
-            appendDigit(digit)
-            fieldFocus.requestFocus()
-            true
-        }
         onDispose {
             controller?.clearKeyOverride(owner)
-            controller?.clearDigitHandler(owner)
             controller?.hardwareShortcutsEnabled = true
         }
+    }
+
+    // MainActivity consumes a digit in dispatch whenever a handler is installed,
+    // so keep one only while the field owns focus. Moving Down to the results
+    // releases it, letting digits reach DpadList's 1-9 shortcuts instead.
+    DisposableEffect(controller, fieldFocused) {
+        if (fieldFocused) {
+            controller?.setDigitHandler(owner) { digit ->
+                appendDigit(digit)
+                true
+            }
+        } else {
+            controller?.clearDigitHandler(owner)
+        }
+        onDispose { controller?.clearDigitHandler(owner) }
     }
 
     BackHandler {

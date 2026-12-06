@@ -23,6 +23,8 @@ import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.theme.ContactsTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,6 +101,63 @@ class SearchScreenTest {
         composeRule.waitForIdle()
 
         assertEquals("04223", query)
+    }
+
+    @Test
+    fun digitHandlerIsReleasedWhenFocusMovesToResults() {
+        val controller = AppController(Navigator())
+        composeRule.setContent {
+            ContactsTheme {
+                SearchScreen(
+                    query = "da",
+                    results = listOf(summary(11, "Dave Grohl"), summary(12, "Dan Aykroyd")),
+                    callbacks = SearchCallbacks(
+                        onQueryChange = {},
+                        onOpen = {},
+                        onActions = {},
+                        onClose = {},
+                    ),
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertTrue(controller.hasDigitHandler()) }
+
+        composeRule.onNodeWithTag("search-field").performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search-results").assertIsFocused()
+        composeRule.runOnIdle { assertFalse(controller.hasDigitHandler()) }
+    }
+
+    @Test
+    fun numberedShortcutOpensResultWhileResultsOwnFocus() {
+        var opened: Long? = null
+        val controller = AppController(Navigator())
+        composeRule.setContent {
+            ContactsTheme {
+                SearchScreen(
+                    query = "da",
+                    results = listOf(summary(11, "Dave Grohl"), summary(12, "Dan Aykroyd")),
+                    callbacks = SearchCallbacks(
+                        onQueryChange = {},
+                        onOpen = { opened = it },
+                        onActions = {},
+                        onClose = {},
+                    ),
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search-field").performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search-results").assertIsFocused()
+
+        composeRule.onNodeWithTag("search-results").performKeyInput { pressKey(Key.Two) }
+        composeRule.waitForIdle()
+
+        assertEquals(12L, opened)
     }
 
     @Test
