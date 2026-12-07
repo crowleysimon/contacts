@@ -25,6 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -41,6 +45,7 @@ import com.crowleysimon.contacts.ui.ContactsViewModel
 import com.crowleysimon.contacts.ui.LocalCanWriteContacts
 import com.crowleysimon.contacts.ui.components.EditField
 import com.crowleysimon.contacts.ui.components.insertLiteralDigit
+import com.crowleysimon.contacts.ui.components.literalDigitChar
 import com.crowleysimon.contacts.ui.hasWriteContacts
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
@@ -50,6 +55,7 @@ import com.crowleysimon.family.ui.components.EmptyState
 import com.crowleysimon.family.ui.components.Hint
 import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.input.literalDigit
 import kotlinx.coroutines.launch
 
 @Composable
@@ -236,6 +242,22 @@ fun EditScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        // A T9 IME sees hardware key events before the window's
+                        // dispatchKeyEvent, so a digit handler there loses the
+                        // key to the IME's letter mapping. The pre-IME stage is
+                        // ahead of the IME; claim the digits here so 7/5/8 stay
+                        // digits instead of becoming "Pp".
+                        .onPreInterceptKeyBeforeSoftKeyboard { event ->
+                            val digit = event.nativeKeyEvent.literalDigitChar()
+                                ?: event.key.literalDigit()
+                            if (digit == null) return@onPreInterceptKeyBeforeSoftKeyboard false
+                            if (event.type == KeyEventType.KeyDown &&
+                                event.nativeKeyEvent.repeatCount == 0
+                            ) {
+                                latestInsertDigit(digit)
+                            }
+                            true
+                        }
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 4.dp),
                 ) {

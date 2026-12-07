@@ -1,5 +1,6 @@
 package com.crowleysimon.contacts.ui.screens.edit
 
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -474,6 +475,78 @@ class EditScreenTest {
         }
         composeRule.waitForIdle()
         assertEquals("2", captured?.name)
+    }
+
+    @Test
+    fun `hardware digits dispatched before the IME are inserted literally in every field`() {
+        var captured: ContactDraft? = null
+        lateinit var root: View
+        composeRule.setContent {
+            root = LocalView.current.rootView
+            ContactsTheme {
+                EditScreen(
+                    existing = null,
+                    loading = false,
+                    missing = false,
+                    save = { draft ->
+                        captured = draft
+                        Result.success(1L)
+                    },
+                    onSaved = {},
+                    onBack = {},
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // The real device path arrives through the window's pre-IME stage,
+        // which runs ahead of the T9 IME. Dispatching there (rather than
+        // injecting Compose keys) is what proves the IME cannot map 7/5/8 to
+        // letters before the editor sees them.
+        val digitsByField = listOf(
+            "field-name" to "758",
+            "field-phone" to "425",
+            "field-email" to "917",
+            "field-note" to "386",
+        )
+        for ((tag, digits) in digitsByField) {
+            composeRule.onNodeWithTag(tag).requestFocus()
+            composeRule.waitForIdle()
+            composeRule.runOnUiThread {
+                for (digit in digits) {
+                    val keyCode = KeyEvent.KEYCODE_0 + (digit - '0')
+                    val down = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+                    val up = KeyEvent(KeyEvent.ACTION_UP, keyCode)
+                    assertTrue(
+                        "the IME must never see the $digit press for $tag",
+                        root.dispatchKeyEventPreIme(down),
+                    )
+                    assertTrue(root.dispatchKeyEventPreIme(up))
+                }
+            }
+            composeRule.waitForIdle()
+        }
+
+        composeRule.onNodeWithTag("field-name").assertTextContains("758")
+        composeRule.onNodeWithTag("field-phone").assertTextContains("425")
+        composeRule.onNodeWithTag("field-email").assertTextContains("917")
+        composeRule.onNodeWithTag("field-note").assertTextContains("386")
+
+        composeRule.onNodeWithTag("field-note").performKeyInput {
+            pressKey(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
+        assertEquals("758", captured?.name)
+        assertEquals("425", captured?.phone)
+        assertEquals("917", captured?.email)
+        assertEquals("386", captured?.note)
+
+        // Non-digit keys still fall through to the IME.
+        composeRule.runOnIdle {
+            val backspace = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)
+            assertFalse(root.dispatchKeyEventPreIme(backspace))
+        }
     }
 
     @Test
