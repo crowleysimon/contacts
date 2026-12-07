@@ -475,6 +475,61 @@ class EditScreenTest {
         composeRule.waitForIdle()
         assertEquals("2", captured?.name)
     }
+
+    @Test
+    fun controllerDigitHandlerInsertsLiteralDigitsInAllFieldsAndReplacesPrefilledSelection() {
+        var captured: ContactDraft? = null
+        val prefilled = contact(
+            id = 9L,
+            name = "Alice",
+            phone = "0412",
+            email = "a@b.com",
+            note = "old note",
+        )
+        composeRule.setContent {
+            ContactsTheme {
+                EditScreen(
+                    existing = prefilled,
+                    loading = false,
+                    missing = false,
+                    save = { draft ->
+                        captured = draft
+                        Result.success(9L)
+                    },
+                    onSaved = {},
+                    onBack = {},
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val checks = listOf(
+            "field-name" to Pair('7', '5'),
+            "field-phone" to Pair('4', '2'),
+            "field-email" to Pair('9', '1'),
+            "field-note" to Pair('3', '8'),
+        )
+        for ((tag, digits) in checks) {
+            composeRule.onNodeWithTag(tag).requestFocus()
+            composeRule.waitForIdle()
+            assertTrue("controller digit handler must be active for $tag", controller.hasDigitHandler())
+            composeRule.runOnIdle {
+                assertTrue(controller.handleDigit(digits.first))
+                assertTrue(controller.handleDigit(digits.second))
+            }
+            composeRule.waitForIdle()
+        }
+
+        composeRule.onNodeWithTag("field-note").performKeyInput {
+            pressKey(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
+        assertEquals("75", captured?.name)
+        assertEquals("42", captured?.phone)
+        assertEquals("91", captured?.email)
+        assertEquals("38", captured?.note)
+    }
 }
 
 private class ComposingTextInputSession(

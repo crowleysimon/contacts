@@ -27,6 +27,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -86,12 +87,14 @@ fun EditField(
                     onFocused(it.isFocused)
                 }
                 .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     val digit = event.nativeKeyEvent.literalDigitChar() ?: event.key.literalDigit()
                     if (digit != null) {
-                        onValueChange(TextFieldValue(value.text + digit))
+                        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                            onValueChange(value.insertLiteralDigit(digit))
+                        }
                         return@onPreviewKeyEvent true
                     }
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {
                         Key.DirectionUp -> {
                             onMoveFocus(-1)
@@ -131,4 +134,11 @@ fun EditField(
                 .padding(horizontal = 12.dp, vertical = 12.dp),
         )
     }
+}
+
+internal fun TextFieldValue.insertLiteralDigit(digit: Char): TextFieldValue {
+    val start = selection.min.coerceIn(0, text.length)
+    val end = selection.max.coerceIn(start, text.length)
+    val updated = text.substring(0, start) + digit + text.substring(end)
+    return TextFieldValue(updated, selection = TextRange(start + 1))
 }

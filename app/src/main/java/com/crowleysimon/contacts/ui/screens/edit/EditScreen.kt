@@ -40,6 +40,7 @@ import com.crowleysimon.contacts.ui.ContactUiState
 import com.crowleysimon.contacts.ui.ContactsViewModel
 import com.crowleysimon.contacts.ui.LocalCanWriteContacts
 import com.crowleysimon.contacts.ui.components.EditField
+import com.crowleysimon.contacts.ui.components.insertLiteralDigit
 import com.crowleysimon.contacts.ui.hasWriteContacts
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
@@ -177,10 +178,18 @@ fun EditScreen(
         onDispose { controller?.clearKeyOverride(owner) }
     }
 
-    DisposableEffect(controller, focusedField) {
-        if (focusedField == 1) {
+    val latestInsertDigit by rememberUpdatedState<(Char) -> Unit> { digit ->
+        when (focusedField) {
+            0 -> name = name.insertLiteralDigit(digit)
+            1 -> phone = phone.insertLiteralDigit(digit)
+            2 -> email = email.insertLiteralDigit(digit)
+            3 -> note = note.insertLiteralDigit(digit)
+        }
+    }
+    DisposableEffect(controller, discard, focusedFields) {
+        if (!discard && focusedFields.isNotEmpty()) {
             controller?.setDigitHandler(owner) { digit ->
-                phone = TextFieldValue(phone.text + digit)
+                latestInsertDigit(digit)
                 true
             }
         } else {
