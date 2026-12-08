@@ -36,11 +36,10 @@ fun ContactRow(
         onClick = onClick,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ContactAvatar(name = label, photoUri = contact.photoUri)
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 10.dp),
+                    .padding(end = 10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -50,7 +49,7 @@ fun ContactRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(1f, fill = false)
                             .numberedSemantics(index, label),
                     )
                     if (contact.starred) {
@@ -72,6 +71,7 @@ fun ContactRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            ContactAvatar(name = label, photoUri = contact.photoUri)
         }
     }
 }
