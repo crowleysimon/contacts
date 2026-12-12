@@ -367,7 +367,7 @@ class SystemContactsRepository @Inject constructor(
                 )
             }
         }
-        return rows.sortedByDescending { it.isPrimary }
+        return rows.sortedByDescending { it.isPrimary }.distinctBy { it.number }
     }
 
     private fun loadEmails(contactId: Long): List<EmailAddress> {
@@ -394,7 +394,7 @@ class SystemContactsRepository @Inject constructor(
                 )
             }
         }
-        return rows
+        return rows.sortedByDescending { it.isPrimary }.distinctBy { it.address.lowercase() }
     }
 
     private fun loadAddress(contactId: Long): String? {

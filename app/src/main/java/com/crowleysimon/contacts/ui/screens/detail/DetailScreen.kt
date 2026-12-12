@@ -49,13 +49,13 @@ private sealed interface DetailItem {
     val key: String
     val actionable: Boolean
 
-    data class Phone(val phone: PhoneNumber) : DetailItem {
-        override val key = "phone:${phone.number}"
+    data class Phone(val index: Int, val phone: PhoneNumber) : DetailItem {
+        override val key = "phone:$index:${phone.number}"
         override val actionable = true
     }
 
-    data class Email(val email: EmailAddress) : DetailItem {
-        override val key = "email:${email.address}"
+    data class Email(val index: Int, val email: EmailAddress) : DetailItem {
+        override val key = "email:$index:${email.address}"
         override val actionable = true
     }
 
@@ -291,8 +291,8 @@ private fun Field(label: String, value: String, maxLines: Int = 2) {
 }
 
 private fun detailItems(contact: Contact): List<DetailItem> = buildList {
-    contact.phones.forEach { add(DetailItem.Phone(it)) }
-    contact.emails.forEach { add(DetailItem.Email(it)) }
+    contact.phones.forEachIndexed { index, phone -> add(DetailItem.Phone(index, phone)) }
+    contact.emails.forEachIndexed { index, email -> add(DetailItem.Email(index, email)) }
     contact.address?.takeIf { it.isNotBlank() }?.let { add(DetailItem.Address(it)) }
     contact.note?.takeIf { it.isNotBlank() }?.let { add(DetailItem.Note(it)) }
     if (contact.groups.isNotEmpty()) {

@@ -3,6 +3,8 @@ package com.crowleysimon.contacts.ui.screens.detail
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import com.crowleysimon.contacts.data.EmailAddress
+import com.crowleysimon.contacts.data.PhoneNumber
 import com.crowleysimon.contacts.ui.ContactUiState
 import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.AppController
@@ -88,5 +90,30 @@ class DetailScreenTest {
         }
 
         composeRule.onNodeWithText("Contact not found").assertIsDisplayed()
+    }
+
+    @Test
+    fun `duplicate phone numbers and emails do not crash LazyColumn keys`() {
+        val dupContact = contact(id = 9, name = "Multi Account").copy(
+            phones = listOf(
+                PhoneNumber("0420 861 557", android.provider.ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, true),
+                PhoneNumber("0420 861 557", android.provider.ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, false),
+            ),
+            emails = listOf(
+                EmailAddress("same@example.com", android.provider.ContactsContract.CommonDataKinds.Email.TYPE_HOME, null, true),
+                EmailAddress("same@example.com", android.provider.ContactsContract.CommonDataKinds.Email.TYPE_WORK, null, false),
+            ),
+        )
+        composeRule.setContent {
+            ContactsTheme {
+                DetailScreen(
+                    state = ContactUiState.Loaded(dupContact),
+                    callbacks = DetailCallbacks(onActions = {}, onBack = {}),
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Multi Account").assertIsDisplayed()
     }
 }
