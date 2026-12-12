@@ -44,6 +44,8 @@ import com.crowleysimon.family.ui.components.FocusableRow
 import com.crowleysimon.family.ui.components.Hint
 import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.input.numberedSemantics
+import com.crowleysimon.family.ui.input.shortcutNumberFor
 import kotlinx.coroutines.launch
 
 private sealed interface ActionItem {
@@ -204,14 +206,25 @@ fun ActionsScreen(
                     selectedIndex = selected,
                     onSelectedIndexChange = { selected = it },
                     onConfirm = activate,
+                    numberedItems = items.size.coerceAtMost(9),
                     modifier = Modifier.weight(1f),
                     row = { item, focused ->
+                        val index = items.indexOf(item)
+                        val label = actionLabel(item)
+                        val shortcut = shortcutNumberFor(index)
                         FocusableRow(
                             focused = focused,
+                            shortcutNumber = shortcut,
+                            hideShortcutSemantics = shortcut != null,
                             onClick = { activate(item) },
+                            modifier = if (shortcut != null) {
+                                Modifier.numberedSemantics(index, label)
+                            } else {
+                                Modifier
+                            },
                         ) {
                             Text(
-                                text = actionLabel(item),
+                                text = label,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = if (item is ActionItem.Delete) {
                                     MaterialTheme.colorScheme.error

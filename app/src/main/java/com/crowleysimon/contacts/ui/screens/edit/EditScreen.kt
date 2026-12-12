@@ -164,6 +164,14 @@ fun EditScreen(
         }
     }
 
+    LaunchedEffect(name.text, phone.text, errorRes) {
+        if (errorRes == R.string.edit_error_name_or_phone &&
+            ContactDraft(name.text, phone.text, email.text, note.text).normalized().isSavable()
+        ) {
+            errorRes = null
+        }
+    }
+
     fun setFieldFocused(index: Int, focused: Boolean) {
         focusedFields = if (focused) focusedFields + index else focusedFields - index
         if (focused) focusedField = index
