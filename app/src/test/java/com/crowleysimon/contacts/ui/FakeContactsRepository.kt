@@ -22,6 +22,14 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
     var lastFavorite: Pair<Long, Boolean>? = null
         private set
 
+    fun seed(contacts: List<Contact>) {
+        state.value = contacts
+        nextId = (contacts.maxOfOrNull { it.id } ?: 0L) + 1
+        lastDraft = null
+        lastDeletedId = null
+        lastFavorite = null
+    }
+
     override val contacts: Flow<List<ContactSummary>> = state.map { list ->
         ContactSort.sorted(list.map(::summary))
     }
