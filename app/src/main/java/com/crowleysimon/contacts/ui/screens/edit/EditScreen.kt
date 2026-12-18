@@ -3,8 +3,11 @@ package com.crowleysimon.contacts.ui.screens.edit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +33,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -58,6 +62,7 @@ import com.crowleysimon.family.ui.components.ScreenHeader
 import com.crowleysimon.family.ui.input.literalDigit
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditScreen(
     existing: Contact?,
@@ -70,6 +75,8 @@ fun EditScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.isImeVisible
     val contextCanWrite = remember(context) { context.hasWriteContacts() }
     val canWrite = LocalCanWriteContacts.current ?: contextCanWrite
     // The draft and its baselines survive process death; otherwise the restored
@@ -175,6 +182,15 @@ fun EditScreen(
     fun setFieldFocused(index: Int, focused: Boolean) {
         focusedFields = if (focused) focusedFields + index else focusedFields - index
         if (focused) focusedField = index
+    }
+
+    fun eraseFocusedField() {
+        when (focusedField) {
+            0 -> name = name.dropLastChar()
+            1 -> phone = phone.dropLastChar()
+            2 -> email = email.dropLastChar()
+            3 -> note = note.dropLastChar()
+        }
     }
 
     val latestSave by rememberUpdatedState(::saveNow)
@@ -349,12 +365,19 @@ fun EditScreen(
                             add(Hint("OK", stringResource(R.string.hint_save), ::saveNow))
                         }
                         add(
-                            Hint(
-                                "Back",
-                                stringResource(
-                                    if (dirty) R.string.edit_discard_confirm else R.string.hint_back,
-                                ),
-                                { if (dirty) discard = true else onBack() },
+                            editBackHint(
+                                imeVisible = imeVisible,
+                                focusedFieldHasText = focusedFieldText(
+                                    focusedField = focusedField,
+                                    name = name,
+                                    phone = phone,
+                                    email = email,
+                                    note = note,
+                                ).isNotEmpty(),
+                                dirty = dirty,
+                                onErase = ::eraseFocusedField,
+                                onHideKeyboard = { keyboard?.hide() },
+                                onBack = { if (dirty) discard = true else onBack() },
                             ),
                         )
                     },
@@ -376,6 +399,44 @@ fun EditScreen(
             onDismiss = { discard = false },
         )
     }
+}
+
+@Composable
+private fun editBackHint(
+    imeVisible: Boolean,
+    focusedFieldHasText: Boolean,
+    dirty: Boolean,
+    onErase: () -> Unit,
+    onHideKeyboard: () -> Unit,
+    onBack: () -> Unit,
+): Hint = when {
+    imeVisible && focusedFieldHasText -> Hint("Back", stringResource(R.string.hint_erase), onErase)
+    imeVisible -> Hint("Back", stringResource(R.string.hint_hide_keyboard), onHideKeyboard)
+    else -> Hint(
+        "Back",
+        stringResource(if (dirty) R.string.edit_discard_confirm else R.string.hint_back),
+        onBack,
+    )
+}
+
+private fun focusedFieldText(
+    focusedField: Int,
+    name: TextFieldValue,
+    phone: TextFieldValue,
+    email: TextFieldValue,
+    note: TextFieldValue,
+): String = when (focusedField) {
+    0 -> name.text
+    1 -> phone.text
+    2 -> email.text
+    3 -> note.text
+    else -> ""
+}
+
+private fun TextFieldValue.dropLastChar(): TextFieldValue {
+    if (text.isEmpty()) return this
+    val updated = text.dropLast(1)
+    return TextFieldValue(updated, selection = TextRange(updated.length))
 }
 
 @Composable

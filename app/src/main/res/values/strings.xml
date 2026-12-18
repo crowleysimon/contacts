@@ -41,6 +41,7 @@
     <string name="hint_results">Results</string>
     <string name="hint_field">Field</string>
     <string name="hint_erase">Erase</string>
+    <string name="hint_hide_keyboard">Hide keyboard</string>
 
     <!-- Detail -->
     <string name="detail_not_found">Contact not found</string>

@@ -7,16 +7,21 @@ import android.view.inputmethod.InputConnection
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.platform.PlatformTextInputSession
+import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.PlatformTextInputMethodTestOverride
+import androidx.compose.ui.test.WindowInsets as OverriddenWindowInsets
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -28,6 +33,8 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import com.crowleysimon.contacts.data.Contact
 import com.crowleysimon.contacts.data.ContactDraft
 import com.crowleysimon.contacts.ui.contact
@@ -602,6 +609,69 @@ class EditScreenTest {
         assertEquals("42", captured?.phone)
         assertEquals("91", captured?.email)
         assertEquals("38", captured?.note)
+    }
+
+    @Test
+    fun backHintReflectsImeOwnershipAndErasesFocusedField() {
+        var imeVisible by mutableStateOf(true)
+        var hideCalls = 0
+        var backCalls = 0
+        val fakeKeyboard = object : SoftwareKeyboardController {
+            override fun show() {}
+            override fun hide() {
+                hideCalls++
+            }
+        }
+
+        composeRule.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.OverriddenWindowInsets(
+                    WindowInsetsCompat.Builder()
+                        .setInsets(
+                            WindowInsetsCompat.Type.ime(),
+                            Insets.of(0, 0, 0, if (imeVisible) 240 else 0),
+                        )
+                        .setVisible(WindowInsetsCompat.Type.ime(), imeVisible)
+                        .build(),
+                ),
+            ) {
+                CompositionLocalProvider(LocalSoftwareKeyboardController provides fakeKeyboard) {
+                    ContactsTheme {
+                        EditScreen(
+                            existing = null,
+                            loading = false,
+                            missing = false,
+                            save = { Result.success(1L) },
+                            onSaved = {},
+                            onBack = { backCalls++ },
+                            controller = controller,
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("hint-Back").assertTextContains("Hide keyboard", substring = true)
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, hideCalls)
+        assertEquals(0, backCalls)
+
+        composeRule.onNodeWithTag("field-name").performTextInput("Alice")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("hint-Back").assertTextContains("Erase", substring = true)
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("field-name").assertTextContains("Alic")
+        assertEquals(0, backCalls)
+
+        imeVisible = false
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("hint-Back").assertTextContains("Discard", substring = true)
     }
 }
 
