@@ -211,4 +211,22 @@ class DetailScreenTest {
         composeRule.onNodeWithTag("detail-loading").assertExists()
         composeRule.onNodeWithTag("hint-Back").assertDoesNotExist()
     }
+
+    @Test
+    fun numberShortcutActivatesEmailAndOmitsNote() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        setScreen()
+
+        composeRule.onNodeWithText("1 Mobile").assertIsDisplayed()
+        composeRule.onNodeWithText("2 Email").assertIsDisplayed()
+        composeRule.onNodeWithText("3 Note").assertDoesNotExist()
+        composeRule.onNodeWithText("3").assertDoesNotExist()
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.Two) }
+        composeRule.waitForIdle()
+
+        val emailIntent = shadowOf(app).nextStartedActivity
+        assertNotNull(emailIntent)
+        assertEquals(Intent.ACTION_SENDTO, emailIntent.action)
+    }
 }

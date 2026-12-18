@@ -44,6 +44,8 @@ import com.crowleysimon.family.ui.components.FocusableRow
 import com.crowleysimon.family.ui.components.Hint
 import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.input.numberedSemantics
+import com.crowleysimon.family.ui.input.shortcutNumberFor
 
 private sealed interface DetailItem {
     val key: String
@@ -179,9 +181,15 @@ fun DetailScreen(
                             selectedIndex = selected,
                             onSelectedIndexChange = { selected = it },
                             onConfirm = activate,
+                            numberedItems = items.count { it.actionable }.coerceAtMost(9),
                             modifier = Modifier.fillMaxSize(),
                             row = { item, focused ->
-                                DetailRow(item, focused, onClick = { activate(item) })
+                                DetailRow(
+                                    item = item,
+                                    index = items.indexOf(item),
+                                    focused = focused,
+                                    onClick = { activate(item) },
+                                )
                             },
                         )
                     }
@@ -212,49 +220,45 @@ fun DetailScreen(
 }
 
 @Composable
-private fun DetailRow(item: DetailItem, focused: Boolean, onClick: () -> Unit) {
+private fun DetailRow(item: DetailItem, index: Int, focused: Boolean, onClick: () -> Unit) {
+    val label = when (item) {
+        is DetailItem.Phone -> {
+            val kind = PhoneLabels.kind(item.phone.type)
+            item.phone.label?.takeIf { it.isNotBlank() } ?: phoneKindLabel(kind)
+        }
+
+        is DetailItem.Email -> stringResource(R.string.detail_email)
+
+        is DetailItem.Address -> stringResource(R.string.detail_address)
+
+        is DetailItem.Note -> stringResource(R.string.detail_note)
+
+        is DetailItem.Groups -> stringResource(R.string.detail_groups)
+
+        is DetailItem.Accounts -> stringResource(R.string.detail_accounts)
+    }
+    val value = when (item) {
+        is DetailItem.Phone -> item.phone.number
+        is DetailItem.Email -> item.email.address
+        is DetailItem.Address -> item.text
+        is DetailItem.Note -> item.text
+        is DetailItem.Groups -> item.text
+        is DetailItem.Accounts -> item.text
+    }
+    val maxLines = if (item is DetailItem.Note) 4 else 2
+    val shortcut = if (item.actionable) shortcutNumberFor(index) else null
     FocusableRow(
         focused = focused,
+        shortcutNumber = shortcut,
+        hideShortcutSemantics = shortcut != null,
         onClick = if (item.actionable) onClick else null,
+        modifier = if (shortcut != null) {
+            Modifier.numberedSemantics(index, label)
+        } else {
+            Modifier
+        },
     ) {
-        when (item) {
-            is DetailItem.Phone -> {
-                val kind = PhoneLabels.kind(item.phone.type)
-                Field(
-                    label = item.phone.label?.takeIf { it.isNotBlank() }
-                        ?: phoneKindLabel(kind),
-                    value = item.phone.number,
-                )
-            }
-
-            is DetailItem.Email -> Field(
-                label = stringResource(R.string.detail_email),
-                value = item.email.address,
-            )
-
-            is DetailItem.Address -> Field(
-                label = stringResource(R.string.detail_address),
-                value = item.text,
-            )
-
-            is DetailItem.Note -> Field(
-                label = stringResource(R.string.detail_note),
-                value = item.text,
-                maxLines = 4,
-            )
-
-            is DetailItem.Groups -> Field(
-                label = stringResource(R.string.detail_groups),
-                value = item.text,
-                maxLines = 2,
-            )
-
-            is DetailItem.Accounts -> Field(
-                label = stringResource(R.string.detail_accounts),
-                value = item.text,
-                maxLines = 2,
-            )
-        }
+        Field(label = label, value = value, maxLines = maxLines)
     }
 }
 
