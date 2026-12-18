@@ -1,8 +1,15 @@
 package com.crowleysimon.contacts.ui.screens.detail
 
+import android.app.Application
+import android.content.Intent
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.contacts.data.EmailAddress
 import com.crowleysimon.contacts.data.PhoneNumber
 import com.crowleysimon.contacts.ui.ContactUiState
@@ -13,10 +20,13 @@ import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
 import com.crowleysimon.contacts.ui.theme.ContactsTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class DetailScreenTest {
@@ -115,5 +125,47 @@ class DetailScreenTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Multi Account").assertIsDisplayed()
+    }
+
+    @Test
+    fun dpadNavigatesToReadOnlyNoteRowWithoutStartingIntent() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val testContact = contact(
+            id = 5,
+            name = "Alice Smith",
+            phone = "0400 111 222",
+            email = "alice@example.com",
+            note = "Call after lunch",
+        ).copy(accountLabels = emptyList())
+        composeRule.setContent {
+            ContactsTheme {
+                DetailScreen(
+                    state = ContactUiState.Loaded(testContact),
+                    callbacks = DetailCallbacks(
+                        onActions = { navigator.push(Screen.Actions(it)) },
+                        onBack = { navigator.pop() },
+                    ),
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        composeRule.waitForIdle()
+        assertNull(shadowOf(app).nextStartedActivity)
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        composeRule.waitForIdle()
+        val dialIntent = shadowOf(app).nextStartedActivity
+        assertNotNull(dialIntent)
+        assertEquals(Intent.ACTION_DIAL, dialIntent.action)
     }
 }

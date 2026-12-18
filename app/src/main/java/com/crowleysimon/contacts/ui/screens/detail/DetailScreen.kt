@@ -179,7 +179,6 @@ fun DetailScreen(
                             selectedIndex = selected,
                             onSelectedIndexChange = { selected = it },
                             onConfirm = activate,
-                            isSelectable = { it.actionable },
                             modifier = Modifier.fillMaxSize(),
                             row = { item, focused ->
                                 DetailRow(item, focused, onClick = { activate(item) })
