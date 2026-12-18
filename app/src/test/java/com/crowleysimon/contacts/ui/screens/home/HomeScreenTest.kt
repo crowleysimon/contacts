@@ -78,11 +78,12 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `empty state keeps New and Search reachable`() {
+    fun emptyStateKeepsNewAndSearchReachable() {
         setScreen(emptyList())
 
         composeRule.onNodeWithText("No contacts yet").assertIsDisplayed()
-        composeRule.onNodeWithTag("hint-OK").assertIsDisplayed()
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-Call").assertIsDisplayed()
         composeRule.onNodeWithTag("hint-#").assertIsDisplayed()
     }
 

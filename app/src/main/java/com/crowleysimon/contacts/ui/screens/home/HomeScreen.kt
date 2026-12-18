@@ -160,16 +160,10 @@ fun HomeScreen(
         }
         HintBar(
             hints = buildList {
-                if (state.contacts.isEmpty()) {
-                    if (canWrite) {
-                        add(Hint("OK", stringResource(R.string.hint_new), callbacks.onNew))
-                        add(Hint("Call", stringResource(R.string.hint_new), callbacks.onNew))
-                    }
-                    add(Hint("#", stringResource(R.string.hint_search), callbacks.onSearch))
-                } else {
-                    if (canWrite) {
-                        add(Hint("Call", stringResource(R.string.hint_new), callbacks.onNew))
-                    }
+                if (canWrite) {
+                    add(Hint("Call", stringResource(R.string.hint_new), callbacks.onNew))
+                }
+                if (state.contacts.isNotEmpty()) {
                     add(
                         Hint(
                             "*",
@@ -181,8 +175,8 @@ fun HomeScreen(
                             },
                         ),
                     )
-                    add(Hint("#", stringResource(R.string.hint_search), callbacks.onSearch))
                 }
+                add(Hint("#", stringResource(R.string.hint_search), callbacks.onSearch))
             },
         )
     }
