@@ -162,4 +162,26 @@ class ActionsScreenTest {
 
         assertEquals(7L to true, toggled)
     }
+
+    @Test
+    fun actionsHintBarOmitsBackHintAndKeepsOkAndCall() {
+        composeRule.setContent {
+            ContactsTheme {
+                ActionsScreen(
+                    state = ContactUiState.Loaded(
+                        contact(id = 7, name = "Alice", phone = "0400"),
+                    ),
+                    onToggleFavorite = { _, _ -> },
+                    onDelete = {},
+                    onEdit = {},
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("hint-Back").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-OK").assertExists()
+        composeRule.onNodeWithTag("hint-Call").assertExists()
+    }
 }

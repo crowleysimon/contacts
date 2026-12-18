@@ -144,7 +144,7 @@ fun DetailScreen(
                         modifier = Modifier.align(Alignment.Center).testTag("detail-loading"),
                     )
                 }
-                HintBar(hints = listOf(Hint("Back", stringResource(R.string.hint_back), callbacks.onBack)))
+                HintBar(emptyList())
             }
 
             ContactUiState.Missing -> {
@@ -153,7 +153,7 @@ fun DetailScreen(
                     title = stringResource(R.string.detail_not_found),
                     modifier = Modifier.weight(1f),
                 )
-                HintBar(hints = listOf(Hint("Back", stringResource(R.string.hint_back), callbacks.onBack)))
+                HintBar(emptyList())
             }
 
             is ContactUiState.Loaded -> {
@@ -188,16 +188,6 @@ fun DetailScreen(
                 }
                 HintBar(
                     hints = buildList {
-                        val selectedItem = items.getOrNull(selected)
-                        if (selectedItem?.actionable == true) {
-                            add(
-                                Hint(
-                                    "OK",
-                                    stringResource(R.string.hint_open),
-                                    { activate(selectedItem) },
-                                ),
-                            )
-                        }
                         contact.primaryPhone?.let { phone ->
                             add(
                                 Hint(
@@ -214,7 +204,6 @@ fun DetailScreen(
                                 { callbacks.onActions(contact.id) },
                             ),
                         )
-                        add(Hint("Back", stringResource(R.string.hint_back), callbacks.onBack))
                     },
                 )
             }

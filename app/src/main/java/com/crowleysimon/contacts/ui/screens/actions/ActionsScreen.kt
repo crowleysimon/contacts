@@ -256,7 +256,6 @@ fun ActionsScreen(
                         ),
                     )
                 }
-                add(Hint("Back", stringResource(R.string.hint_back), onBack))
             },
         )
     }

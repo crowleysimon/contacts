@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -167,5 +168,47 @@ class DetailScreenTest {
         val dialIntent = shadowOf(app).nextStartedActivity
         assertNotNull(dialIntent)
         assertEquals(Intent.ACTION_DIAL, dialIntent.action)
+    }
+
+    @Test
+    fun detailHintBarOmitsOkAndBackHintsOnLoaded() {
+        setScreen()
+
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-Back").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-Call").assertExists()
+        composeRule.onNodeWithTag("hint-*").assertExists()
+    }
+
+    @Test
+    fun detailHintBarOmitsBackHintOnMissing() {
+        composeRule.setContent {
+            ContactsTheme {
+                DetailScreen(
+                    state = ContactUiState.Missing,
+                    callbacks = DetailCallbacks(onActions = {}, onBack = {}),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("hint-Back").assertDoesNotExist()
+    }
+
+    @Test
+    fun detailHintBarOmitsBackHintOnLoading() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            ContactsTheme {
+                DetailScreen(
+                    state = ContactUiState.Loading,
+                    callbacks = DetailCallbacks(onActions = {}, onBack = {}),
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        composeRule.onNodeWithTag("detail-loading").assertExists()
+        composeRule.onNodeWithTag("hint-Back").assertDoesNotExist()
     }
 }
