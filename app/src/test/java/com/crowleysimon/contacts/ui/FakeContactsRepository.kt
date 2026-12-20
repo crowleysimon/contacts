@@ -21,6 +21,9 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
         private set
     var lastFavorite: Pair<Long, Boolean>? = null
         private set
+    var failNextSave: Boolean = false
+    var failNextDelete: Boolean = false
+    var failNextFavorite: Boolean = false
 
     fun seed(contacts: List<Contact>) {
         state.value = contacts
@@ -28,6 +31,9 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
         lastDraft = null
         lastDeletedId = null
         lastFavorite = null
+        failNextSave = false
+        failNextDelete = false
+        failNextFavorite = false
     }
 
     override val contacts: Flow<List<ContactSummary>> = state.map { list ->
@@ -38,6 +44,10 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
         state.map { list -> list.firstOrNull { it.id == id } }
 
     override suspend fun create(draft: ContactDraft): Result<Long> {
+        if (failNextSave) {
+            failNextSave = false
+            return Result.failure(IllegalStateException("Simulated save failure"))
+        }
         lastDraft = draft
         val id = nextId++
         val clean = draft.normalized()
@@ -52,6 +62,10 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
     }
 
     override suspend fun update(id: Long, draft: ContactDraft): Result<Unit> {
+        if (failNextSave) {
+            failNextSave = false
+            return Result.failure(IllegalStateException("Simulated save failure"))
+        }
         lastDraft = draft
         val clean = draft.normalized()
         state.value = state.value.map {
@@ -78,12 +92,20 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
     }
 
     override suspend fun delete(id: Long): Result<Unit> {
+        if (failNextDelete) {
+            failNextDelete = false
+            return Result.failure(IllegalStateException("Simulated delete failure"))
+        }
         lastDeletedId = id
         state.value = state.value.filterNot { it.id == id }
         return Result.success(Unit)
     }
 
     override suspend fun setFavorite(id: Long, favorite: Boolean): Result<Unit> {
+        if (failNextFavorite) {
+            failNextFavorite = false
+            return Result.failure(IllegalStateException("Simulated favorite failure"))
+        }
         lastFavorite = id to favorite
         state.value = state.value.map {
             if (it.id == id) it.copy(starred = favorite) else it
