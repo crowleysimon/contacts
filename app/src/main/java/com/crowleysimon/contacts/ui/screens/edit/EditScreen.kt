@@ -359,31 +359,35 @@ fun EditScreen(
                         testTag = "field-note",
                     )
                 }
-                HintBar(
-                    hints = buildList {
-                        if (canWrite) {
-                            add(Hint("OK", stringResource(R.string.hint_save), ::saveNow))
-                        }
-                        add(
-                            editBackHint(
-                                imeVisible = imeVisible,
-                                focusedFieldHasText = focusedFieldText(
-                                    focusedField = focusedField,
-                                    name = name,
-                                    phone = phone,
-                                    email = email,
-                                    note = note,
-                                ).isNotEmpty(),
-                                dirty = dirty,
-                                onErase = ::eraseFocusedField,
-                                onHideKeyboard = { keyboard?.hide() },
-                                onBack = { if (dirty) discard = true else onBack() },
-                            ),
-                        )
-                    },
-                )
             }
         }
+        HintBar(
+            hints = if (loading || missing || !initialized) {
+                emptyList()
+            } else {
+                buildList {
+                    if (canWrite) {
+                        add(Hint("OK", stringResource(R.string.hint_save), ::saveNow))
+                    }
+                    add(
+                        editBackHint(
+                            imeVisible = imeVisible,
+                            focusedFieldHasText = focusedFieldText(
+                                focusedField = focusedField,
+                                name = name,
+                                phone = phone,
+                                email = email,
+                                note = note,
+                            ).isNotEmpty(),
+                            dirty = dirty,
+                            onErase = ::eraseFocusedField,
+                            onHideKeyboard = { keyboard?.hide() },
+                            onBack = { if (dirty) discard = true else onBack() },
+                        ),
+                    )
+                }
+            },
+        )
     }
 
     if (discard) {
