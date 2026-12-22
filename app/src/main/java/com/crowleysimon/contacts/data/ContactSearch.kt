@@ -41,17 +41,19 @@ object ContactSearch {
         val digitQuery = trimmed.filter(Char::isDigit)
         val letterQuery = trimmed.filter(Char::isLetter)
 
+        val nameLetters = displayName.filter(Char::isLetter)
+
         if (letterQuery.isEmpty() && digitQuery.isNotEmpty()) {
             if (t9Digits(displayName).contains(digitQuery)) return true
             return phones.any { phoneDigits(it).contains(digitQuery) }
         }
 
         if (digitQuery.isEmpty()) {
-            return displayName.contains(letterQuery, ignoreCase = true)
+            return nameLetters.contains(letterQuery, ignoreCase = true)
         }
 
         // Mixed query: both the letters and the digits must agree.
-        val nameMatches = displayName.contains(letterQuery, ignoreCase = true)
+        val nameMatches = nameLetters.contains(letterQuery, ignoreCase = true)
         val numberMatches = phones.any { phoneDigits(it).contains(digitQuery) }
         return nameMatches &&
             (t9Digits(displayName).contains(digitQuery) || numberMatches)

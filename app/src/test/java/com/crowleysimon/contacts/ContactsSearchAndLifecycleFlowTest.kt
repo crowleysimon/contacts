@@ -95,6 +95,16 @@ class ContactsSearchAndLifecycleFlowTest {
     }
 
     @Test
+    fun fullMultiWordNameMatchesInSearch() {
+        press(KeyEvent.KEYCODE_POUND)
+        assertEquals(Screen.Search, navigator.current)
+
+        composeRule.onNode(hasSetTextAction()).performTextInput("Alice Smith")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("0400 111 222").assertIsDisplayed()
+    }
+
+    @Test
     fun heldCallKeyDoesNotPushDuplicateEditScreens() {
         press(KeyEvent.KEYCODE_CALL, repeatCount = 0)
         press(KeyEvent.KEYCODE_CALL, repeatCount = 1)
