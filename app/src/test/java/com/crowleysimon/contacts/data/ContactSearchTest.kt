@@ -43,6 +43,13 @@ class ContactSearchTest {
     }
 
     @Test
+    fun multiWordNameMatchesAcrossSpaces() {
+        assertTrue(ContactSearch.matches("Carol Danvers", "Carol Danvers", emptyList()))
+        assertTrue(ContactSearch.matches("CarolDanvers", "Carol Danvers", emptyList()))
+        assertFalse(ContactSearch.matches("Carol Grohl", "Carol Danvers", emptyList()))
+    }
+
+    @Test
     fun `mixed query needs both the letters and digits to agree`() {
         assertTrue(ContactSearch.matches("ge4", "George", emptyList()))
         assertFalse(ContactSearch.matches("al4", "George", emptyList()))

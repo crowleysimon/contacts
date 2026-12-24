@@ -21,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowleysimon.contacts.R
 import com.crowleysimon.contacts.data.Contact
 import com.crowleysimon.contacts.data.ContactDraft
+import com.crowleysimon.contacts.data.ContactDraftValues
 import com.crowleysimon.contacts.ui.ContactUiState
 import com.crowleysimon.contacts.ui.ContactsViewModel
 import com.crowleysimon.contacts.ui.LocalCanWriteContacts
@@ -54,23 +54,33 @@ import com.crowleysimon.contacts.ui.hasWriteContacts
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
 import com.crowleysimon.contacts.ui.nav.Navigator
+import com.crowleysimon.contacts.ui.nav.Screen
+import java.util.UUID
+import com.crowleysimon.contacts.ui.MutationCompletion
 import com.crowleysimon.family.ui.components.ConfirmDialog
 import com.crowleysimon.family.ui.components.EmptyState
 import com.crowleysimon.family.ui.components.Hint
 import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
 import com.crowleysimon.family.ui.input.literalDigit
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditScreen(
     existing: Contact?,
+    restoredDraft: ContactDraft? = null,
     loading: Boolean,
     missing: Boolean,
-    save: suspend (ContactDraft) -> Result<Long>,
+    save: (ContactDraft) -> Unit,
     onSaved: () -> Unit,
+    saving: Boolean = false,
+    saveError: Boolean = false,
+    saved: Boolean = false,
+    identityResolving: Boolean = false,
+    onRetryIdentity: () -> Unit = {},
     onBack: () -> Unit,
+    /** Consult live route state at the native exit, not a previous UI frame. */
+    canNavigateBack: () -> Boolean = { true },
     controller: AppController? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -81,7 +91,7 @@ fun EditScreen(
     val canWrite = LocalCanWriteContacts.current ?: contextCanWrite
     // The draft and its baselines survive process death; otherwise the restored
     // Edit destination would round-trip to a blank form.
-    var initialized by rememberSaveable { mutableStateOf(existing == null && !loading) }
+    var initialized by rememberSaveable { mutableStateOf(existing == null && restoredDraft == null && !loading) }
     var name by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(""))
     }
@@ -98,15 +108,28 @@ fun EditScreen(
     var initialPhone by rememberSaveable { mutableStateOf("") }
     var initialEmail by rememberSaveable { mutableStateOf("") }
     var initialNote by rememberSaveable { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
     var discard by rememberSaveable { mutableStateOf(false) }
     var focusedField by rememberSaveable { mutableIntStateOf(0) }
     var focusedFields by remember { mutableStateOf(emptySet<Int>()) }
 
     val focusRequesters = remember { List(4) { FocusRequester() } }
-    val scope = rememberCoroutineScope()
     val owner = remember { Any() }
+
+    LaunchedEffect(restoredDraft) {
+        if (!initialized && restoredDraft != null) {
+            name = TextFieldValue(restoredDraft.name)
+            phone = TextFieldValue(restoredDraft.phone)
+            email = TextFieldValue(restoredDraft.email)
+            note = TextFieldValue(restoredDraft.note)
+            val baseline = restoredDraft.original
+            initialName = baseline?.name ?: existing?.displayName.orEmpty()
+            initialPhone = baseline?.phone ?: existing?.primaryPhone?.number.orEmpty()
+            initialEmail = baseline?.email ?: existing?.emails?.firstOrNull()?.address.orEmpty()
+            initialNote = baseline?.note ?: existing?.note.orEmpty()
+            initialized = true
+        }
+    }
 
     LaunchedEffect(existing?.id) {
         if (!initialized && existing != null) {
@@ -123,6 +146,16 @@ fun EditScreen(
             initialEmail = existing.emails.firstOrNull()?.address.orEmpty()
             initialNote = existing.note.orEmpty()
             initialized = true
+        }
+    }
+
+    LaunchedEffect(saved) {
+        if (saved) {
+            initialName = name.text
+            initialPhone = phone.text
+            initialEmail = email.text
+            initialNote = note.text
+            onSaved()
         }
     }
 
@@ -153,7 +186,17 @@ fun EditScreen(
             phone.text,
             email.text,
             note.text,
+            source = existing?.editSource ?: restoredDraft?.source,
+            original = existing?.let {
+                ContactDraftValues(initialName, initialPhone, initialEmail, initialNote)
+            },
         ).normalized()
+        if (existing != null && identityResolving) {
+            // Keep the editable draft, but let the ViewModel expose its safe
+            // resolution no-op. A restored aggregate cannot authorize an edit.
+            save(draft)
+            return
+        }
         if (!draft.isSavable()) {
             errorRes = R.string.edit_error_name_or_phone
             return
@@ -162,13 +205,12 @@ fun EditScreen(
             errorRes = R.string.edit_error_read_only
             return
         }
-        saving = true
-        errorRes = null
-        scope.launch {
-            val result = save(draft)
-            saving = false
-            result.onSuccess { onSaved() }.onFailure { errorRes = R.string.edit_error_save }
+        if (draft.editsReadOnlyValue()) {
+            errorRes = R.string.edit_error_read_only_value
+            return
         }
+        errorRes = null
+        save(draft)
     }
 
     LaunchedEffect(name.text, phone.text, errorRes) {
@@ -194,7 +236,7 @@ fun EditScreen(
     }
 
     val latestSave by rememberUpdatedState(::saveNow)
-    DisposableEffect(controller, name, phone, email, note, saving, existing?.readOnly) {
+    DisposableEffect(controller, name, phone, email, note, saving, existing?.readOnly, identityResolving) {
         controller?.setKeyOverride(owner) { key ->
             when (key) {
                 HardwareKey.Call -> {
@@ -229,7 +271,7 @@ fun EditScreen(
     }
 
     BackHandler {
-        if (saving) return@BackHandler
+        if (saving || !canNavigateBack()) return@BackHandler
         if (draftIsDirty()) discard = true else onBack()
     }
 
@@ -295,7 +337,17 @@ fun EditScreen(
                                 .testTag("edit-write-denied"),
                         )
                     }
-                    errorRes?.let { res ->
+                    if (identityResolving) {
+                        Text(
+                            text = stringResource(R.string.contact_resolving),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(horizontal = 20.dp, vertical = 6.dp)
+                                .testTag("contact-resolving"),
+                        )
+                    }
+                    (errorRes ?: if (saveError) R.string.edit_error_save else null)?.let { res ->
                         Text(
                             text = stringResource(res),
                             style = MaterialTheme.typography.bodySmall,
@@ -359,31 +411,41 @@ fun EditScreen(
                         testTag = "field-note",
                     )
                 }
-                HintBar(
-                    hints = buildList {
-                        if (canWrite) {
-                            add(Hint("OK", stringResource(R.string.hint_save), ::saveNow))
-                        }
-                        add(
-                            editBackHint(
-                                imeVisible = imeVisible,
-                                focusedFieldHasText = focusedFieldText(
-                                    focusedField = focusedField,
-                                    name = name,
-                                    phone = phone,
-                                    email = email,
-                                    note = note,
-                                ).isNotEmpty(),
-                                dirty = dirty,
-                                onErase = ::eraseFocusedField,
-                                onHideKeyboard = { keyboard?.hide() },
-                                onBack = { if (dirty) discard = true else onBack() },
-                            ),
-                        )
-                    },
-                )
             }
         }
+        HintBar(
+            hints = if (loading || missing || !initialized) {
+                emptyList()
+            } else {
+                buildList {
+                    if (canWrite && !identityResolving) {
+                        add(Hint("OK", stringResource(R.string.hint_save), ::saveNow))
+                    } else if (identityResolving) {
+                        add(Hint("Retry", stringResource(R.string.hint_retry), onRetryIdentity))
+                    }
+                    add(
+                        editBackHint(
+                            imeVisible = imeVisible,
+                            focusedFieldHasText = focusedFieldText(
+                                focusedField = focusedField,
+                                name = name,
+                                phone = phone,
+                                email = email,
+                                note = note,
+                            ).isNotEmpty(),
+                            dirty = dirty,
+                            onErase = ::eraseFocusedField,
+                            onHideKeyboard = { keyboard?.hide() },
+                            onBack = {
+                                if (canNavigateBack()) {
+                                    if (dirty) discard = true else onBack()
+                                }
+                            },
+                        ),
+                    )
+                }
+            },
+        )
     }
 
     if (discard) {
@@ -393,8 +455,10 @@ fun EditScreen(
             confirmLabel = stringResource(R.string.edit_discard_confirm),
             cancelLabel = stringResource(R.string.common_cancel),
             onConfirm = {
-                discard = false
-                onBack()
+                if (canNavigateBack()) {
+                    discard = false
+                    onBack()
+                }
             },
             onDismiss = { discard = false },
         )
@@ -442,31 +506,90 @@ private fun TextFieldValue.dropLastChar(): TextFieldValue {
 @Composable
 fun EditRoute(
     id: Long?,
+    lookupKey: String? = null,
     viewModel: ContactsViewModel,
     navigator: Navigator,
     controller: AppController,
 ) {
+    val mutation by viewModel.mutationState.collectAsStateWithLifecycle()
+    val pendingDraft by viewModel.pendingSaveDraft.collectAsStateWithLifecycle()
+    val pendingId by viewModel.pendingSaveId.collectAsStateWithLifecycle()
+    val saveOperationId = rememberSaveable(id, lookupKey) { UUID.randomUUID().toString() }
+    LaunchedEffect(mutation) {
+        // Only the editor that submitted this operation may consume its result.
+        // An older editor's Saved value must not navigate a newly opened editor.
+        if (mutation.completion == MutationCompletion.Saved &&
+            mutation.operationId != null && mutation.operationId == saveOperationId
+        ) {
+            val current = navigator.current as? Screen.Edit
+            if (current?.id == id || (id == null && current?.id == mutation.savedId)) {
+                mutation.savedId?.let { navigator.updateCurrentContactId(it) }
+                viewModel.clearMutation()
+                navigator.pop()
+            }
+        }
+    }
+    fun onBack() {
+        // Compose may not have delivered inFlight before a hardware Back event.
+        // Never abandon a submitted provider request or pop on a stale flag.
+        if (viewModel.mutationState.value.inFlight) return
+        viewModel.abandonSave(id)
+        navigator.pop()
+    }
     if (id == null) {
         EditScreen(
             existing = null,
+            restoredDraft = pendingDraft?.takeIf { pendingId == 0L },
             loading = false,
             missing = false,
-            save = { draft -> viewModel.save(null, draft) },
-            onSaved = { navigator.pop() },
-            onBack = { navigator.pop() },
+            save = { draft ->
+                viewModel.save(null, draft.copy(operationId = saveOperationId))
+            },
+            saving = mutation.inFlight,
+            saveError = mutation.error,
+            saved = mutation.completion == MutationCompletion.Saved && mutation.operationId == saveOperationId,
+            onSaved = {},
+            onBack = ::onBack,
+            canNavigateBack = { !viewModel.mutationState.value.inFlight },
             controller = controller,
         )
     } else {
-        val state by remember(id) { viewModel.contactState(id) }
-            .collectAsStateWithLifecycle(initialValue = ContactUiState.Loading)
+        val snapshot = viewModel.savedContact(id, lookupKey)
+        val state by remember(id, lookupKey) { viewModel.contactState(id, lookupKey) }
+            .collectAsStateWithLifecycle(
+                initialValue = snapshot ?: ContactUiState.Loading,
+            )
         val contact = (state as? ContactUiState.Loaded)?.contact
+        LaunchedEffect(state) {
+            val loaded = state as? ContactUiState.Loaded
+            val resolved = loaded?.contact?.takeIf { !loaded.restored }
+            if (resolved != null) {
+                // Cached content is for display only; pending writes require a fresh lookup result.
+                if (pendingId == id && pendingDraft != null) viewModel.resumePendingEdit(id, lookupKey, resolved)
+
+                navigator.reconcileContact(id, lookupKey, resolved.id, resolved.lookupKey)
+            }
+        }
         EditScreen(
             existing = contact,
-            loading = state is ContactUiState.Loading,
-            missing = state is ContactUiState.Missing,
-            save = { draft -> viewModel.save(id, draft) },
-            onSaved = { navigator.pop() },
-            onBack = { navigator.pop() },
+            restoredDraft = pendingDraft?.takeIf { pendingId == id },
+            loading = state is ContactUiState.Loading && contact == null,
+            missing = state is ContactUiState.Missing && contact == null,
+            save = { draft ->
+                viewModel.save(
+                    contact?.id ?: id,
+                    draft.copy(operationId = saveOperationId),
+                    contact?.lookupKey ?: lookupKey,
+                )
+            },
+            saving = mutation.inFlight,
+            saveError = mutation.error,
+            saved = mutation.completion == MutationCompletion.Saved && mutation.operationId == saveOperationId,
+            onSaved = {},
+            identityResolving = (state as? ContactUiState.Loaded)?.restored == true || mutation.resolving,
+            onRetryIdentity = viewModel::refresh,
+            onBack = ::onBack,
+            canNavigateBack = { !viewModel.mutationState.value.inFlight },
             controller = controller,
         )
     }

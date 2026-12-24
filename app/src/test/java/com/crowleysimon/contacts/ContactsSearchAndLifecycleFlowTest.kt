@@ -95,6 +95,16 @@ class ContactsSearchAndLifecycleFlowTest {
     }
 
     @Test
+    fun fullMultiWordNameMatchesInSearch() {
+        press(KeyEvent.KEYCODE_POUND)
+        assertEquals(Screen.Search, navigator.current)
+
+        composeRule.onNode(hasSetTextAction()).performTextInput("Alice Smith")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("0400 111 222").assertIsDisplayed()
+    }
+
+    @Test
     fun heldCallKeyDoesNotPushDuplicateEditScreens() {
         press(KeyEvent.KEYCODE_CALL, repeatCount = 0)
         press(KeyEvent.KEYCODE_CALL, repeatCount = 1)
@@ -102,6 +112,22 @@ class ContactsSearchAndLifecycleFlowTest {
         assertEquals(Screen.Edit(null), navigator.current)
         press(KeyEvent.KEYCODE_BACK)
         assertEquals(Screen.Home, navigator.current)
+    }
+
+    @Test
+    fun searchQueryAndResultFocusSurviveActivityRecreation() {
+        press(KeyEvent.KEYCODE_POUND)
+        composeRule.onNode(hasSetTextAction()).performTextInput("Zoe")
+        composeRule.waitForIdle()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitForIdle()
+
+        assertEquals(Screen.Search, navigator.current)
+        composeRule.onNodeWithText("Zoe Parker", substring = true).assertIsDisplayed()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(Screen.Detail(2L), navigator.current)
     }
 
     @Test

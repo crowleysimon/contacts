@@ -45,6 +45,7 @@ data class HomeCallbacks(
     val onNew: () -> Unit,
     val onActions: (Long) -> Unit,
     val onSearch: () -> Unit,
+    val onRetry: () -> Unit = {},
 )
 
 @Composable
@@ -111,6 +112,14 @@ fun HomeScreen(
                     .testTag("home-write-denied"),
             )
         }
+        if (state.error) {
+            Text(
+                text = stringResource(R.string.list_provider_error),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -121,9 +130,11 @@ fun HomeScreen(
                     modifier = Modifier.align(Alignment.Center).testTag("list-loading"),
                 )
 
-                state.error -> EmptyState(
-                    title = stringResource(R.string.list_error),
-                    subtitle = stringResource(R.string.permission_denied_body),
+                state.error && state.contacts.isEmpty() -> EmptyState(
+                    title = stringResource(
+                        if (state.permissionDenied) R.string.permission_denied_title else R.string.list_error,
+                    ),
+                    subtitle = stringResource(R.string.list_retry),
                     modifier = Modifier.align(Alignment.Center),
                 )
 
@@ -160,6 +171,7 @@ fun HomeScreen(
         }
         HintBar(
             hints = buildList {
+                if (state.error) add(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry))
                 if (canWrite) {
                     add(Hint("Call", stringResource(R.string.hint_new), callbacks.onNew))
                 }
@@ -192,10 +204,15 @@ fun HomeRoute(
     HomeScreen(
         state = state,
         callbacks = HomeCallbacks(
-            onOpen = { navigator.push(Screen.Detail(it)) },
+            onOpen = { id ->
+                navigator.push(Screen.Detail(id, state.contacts.firstOrNull { it.id == id }?.lookupKey))
+            },
             onNew = { navigator.push(Screen.Edit(null)) },
-            onActions = { navigator.push(Screen.Actions(it)) },
+            onActions = { id ->
+                navigator.push(Screen.Actions(id, state.contacts.firstOrNull { it.id == id }?.lookupKey))
+            },
             onSearch = { navigator.push(Screen.Search) },
+            onRetry = viewModel::refresh,
         ),
         controller = controller,
     )

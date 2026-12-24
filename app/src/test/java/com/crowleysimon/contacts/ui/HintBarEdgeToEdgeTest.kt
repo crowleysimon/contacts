@@ -1,12 +1,20 @@
 package com.crowleysimon.contacts.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowInsets as OverriddenWindowInsets
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import com.crowleysimon.contacts.ui.nav.AppController
@@ -20,6 +28,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The hint bar owns the bottom inset, including the IME. A screen that also
@@ -114,5 +124,55 @@ class HintBarEdgeToEdgeTest {
         composeRule.waitForIdle()
 
         assertHintBarPinnedToRootBottom()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h240dp-mdpi")
+    fun editMissingStateKeepsNavigationBarInsetBackgroundColoured() {
+        val navBarPx = 96
+        var background = Color.Unspecified
+        composeRule.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.OverriddenWindowInsets(
+                    WindowInsetsCompat.Builder()
+                        .setInsets(
+                            WindowInsetsCompat.Type.navigationBars(),
+                            Insets.of(0, 0, 0, navBarPx),
+                        )
+                        .build(),
+                ),
+            ) {
+                ContactsTheme(darkTheme = false) {
+                    background = MaterialTheme.colorScheme.background
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = background,
+                    ) {
+                        EditScreen(
+                            existing = null,
+                            loading = false,
+                            missing = true,
+                            save = { Result.success(1L) },
+                            onSaved = {},
+                            onBack = {},
+                            controller = controller,
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
+        val expected = background
+        for (y in (pixels.height - navBarPx) until pixels.height) {
+            for (x in 0 until pixels.width) {
+                val pixel = pixels[x, y]
+                assertEquals("red at ($x, $y)", expected.red, pixel.red, 0.01f)
+                assertEquals("green at ($x, $y)", expected.green, pixel.green, 0.01f)
+                assertEquals("blue at ($x, $y)", expected.blue, pixel.blue, 0.01f)
+            }
+        }
     }
 }

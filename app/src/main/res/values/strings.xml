@@ -15,6 +15,9 @@
     <string name="list_empty_subtitle_read_only">Press # to search</string>
     <string name="list_loading">Loading contacts…</string>
     <string name="list_error">Could not read contacts</string>
+    <string name="list_provider_error">Contacts could not be refreshed. Showing the last available data.</string>
+    <string name="list_retry">Select Retry to try again. Previous entries remain available when present.</string>
+    <string name="hint_retry">Retry</string>
     <string name="contact_unnamed">(No name)</string>
     <string name="contact_no_phone">No phone number</string>
     <string name="favourite_mark">Favourite</string>
@@ -53,6 +56,7 @@
     <string name="detail_email">Email</string>
     <string name="detail_phone">Phone</string>
     <string name="detail_read_only">Read-only account</string>
+    <string name="contact_resolving">Resolving contact. Writes are temporarily unavailable.</string>
 
     <!-- Phone types -->
     <string name="phone_mobile">Mobile</string>
@@ -69,8 +73,10 @@
     <string name="action_message">Message</string>
     <string name="action_edit">Edit</string>
     <string name="action_delete">Delete</string>
+    <string name="account_this_device">On this device</string>
     <string name="action_delete_title">Delete contact?</string>
-    <string name="action_delete_message">The contact is removed from this phone\'s address book. This cannot be undone.</string>
+    <string name="action_delete_message">Delete from writable accounts: %1$s. Read-only accounts are not selected.</string>
+    <string name="action_delete_preserved">\nKept read-only accounts: %1$s.</string>
     <string name="action_delete_confirm">Delete contact</string>
     <string name="action_no_phone">No phone number to call</string>
     <string name="action_read_only">This contact\'s account is read-only</string>
@@ -84,6 +90,7 @@
     <string name="save_contact">Save contact</string>
     <string name="edit_error_name_or_phone">Enter a name or a phone number</string>
     <string name="edit_error_read_only">This contact is read-only and cannot be saved</string>
+    <string name="edit_error_read_only_value">This value belongs to a read-only account and cannot be changed here</string>
     <string name="edit_error_save">Could not save the contact</string>
     <string name="edit_write_denied">Contacts are view-only. Allow contacts access in Settings to save.</string>
     <string name="edit_discard_title">Discard changes?</string>
