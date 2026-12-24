@@ -85,6 +85,7 @@ private sealed interface DetailItem {
 data class DetailCallbacks(
     val onActions: (Long) -> Unit,
     val onBack: () -> Unit,
+    val onRetry: () -> Unit = {},
 )
 
 @Composable
@@ -158,6 +159,25 @@ fun DetailScreen(
                 HintBar(emptyList())
             }
 
+            ContactUiState.PermissionDenied -> {
+                ScreenHeader(title = stringResource(R.string.title_contacts))
+                EmptyState(
+                    title = stringResource(R.string.permission_denied_title),
+                    modifier = Modifier.weight(1f),
+                )
+                HintBar(listOf(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry)))
+            }
+
+            is ContactUiState.Error -> {
+                ScreenHeader(title = stringResource(R.string.title_contacts))
+                EmptyState(
+                    title = stringResource(R.string.list_error),
+                    subtitle = stringResource(R.string.list_retry),
+                    modifier = Modifier.weight(1f),
+                )
+                HintBar(listOf(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry)))
+            }
+
             is ContactUiState.Loaded -> {
                 val name = contact!!.displayName.ifBlank { stringResource(R.string.contact_unnamed) }
                 ScreenHeader(
@@ -168,6 +188,14 @@ fun DetailScreen(
                         contact.accountLabels.joinToString(", ").takeIf { it.isNotBlank() }
                     },
                 )
+                if (state.error) {
+                    Text(
+                        text = stringResource(R.string.list_provider_error),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    )
+                }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (items.isEmpty()) {
                         EmptyState(
@@ -196,6 +224,7 @@ fun DetailScreen(
                 }
                 HintBar(
                     hints = buildList {
+                        if (state.error) add(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry))
                         contact.primaryPhone?.let { phone ->
                             add(
                                 Hint(
@@ -298,17 +327,25 @@ private fun detailItems(contact: Contact): List<DetailItem> = buildList {
 @Composable
 fun DetailRoute(
     id: Long,
+    lookupKey: String? = null,
     viewModel: ContactsViewModel,
     navigator: Navigator,
     controller: AppController,
 ) {
-    val state by remember(id) { viewModel.contactState(id) }
+    val state by remember(id, lookupKey) { viewModel.contactState(id, lookupKey) }
         .collectAsStateWithLifecycle(initialValue = ContactUiState.Loading)
+    val contact = (state as? ContactUiState.Loaded)?.contact
+    LaunchedEffect(contact?.id, contact?.lookupKey) {
+        if (contact != null && (contact.id != id || contact.lookupKey != lookupKey)) {
+            navigator.reconcileContact(id, lookupKey, contact.id, contact.lookupKey)
+        }
+    }
     DetailScreen(
         state = state,
         callbacks = DetailCallbacks(
-            onActions = { navigator.push(Screen.Actions(it)) },
+            onActions = { navigator.push(Screen.Actions(it, contact?.lookupKey)) },
             onBack = { navigator.pop() },
+            onRetry = viewModel::refresh,
         ),
         controller = controller,
     )

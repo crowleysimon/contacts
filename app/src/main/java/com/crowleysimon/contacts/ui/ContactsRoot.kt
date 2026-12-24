@@ -162,6 +162,7 @@ private fun ContactsShell(
         is Screen.Detail -> stateHolder.SaveableStateProvider(screen.saveKey()) {
             DetailRoute(
                 id = screen.id,
+                lookupKey = screen.lookupKey,
                 viewModel = viewModel,
                 navigator = navigator,
                 controller = controller,
@@ -171,6 +172,7 @@ private fun ContactsShell(
         is Screen.Edit -> stateHolder.SaveableStateProvider(screen.saveKey()) {
             EditRoute(
                 id = screen.id,
+                lookupKey = screen.lookupKey,
                 viewModel = viewModel,
                 navigator = navigator,
                 controller = controller,
@@ -180,6 +182,7 @@ private fun ContactsShell(
         is Screen.Actions -> stateHolder.SaveableStateProvider(screen.saveKey()) {
             ActionsRoute(
                 id = screen.id,
+                lookupKey = screen.lookupKey,
                 viewModel = viewModel,
                 navigator = navigator,
                 controller = controller,

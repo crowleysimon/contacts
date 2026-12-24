@@ -7,12 +7,14 @@ import com.crowleysimon.contacts.data.ContactSummary
 import com.crowleysimon.contacts.data.ContactsRepository
 import com.crowleysimon.contacts.data.EmailAddress
 import com.crowleysimon.contacts.data.PhoneNumber
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
 class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRepository {
     private val state = MutableStateFlow(initial)
+    private val createdByOperation = mutableMapOf<String, Long>()
     private var nextId = (initial.maxOfOrNull { it.id } ?: 0L) + 1
 
     var lastDraft: ContactDraft? = null
@@ -24,6 +26,7 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
     var failNextSave: Boolean = false
     var failNextDelete: Boolean = false
     var failNextFavorite: Boolean = false
+    var favoriteGate: CompletableDeferred<Unit>? = null
 
     fun seed(contacts: List<Contact>) {
         state.value = contacts
@@ -34,13 +37,14 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
         failNextSave = false
         failNextDelete = false
         failNextFavorite = false
+        favoriteGate = null
     }
 
     override val contacts: Flow<List<ContactSummary>> = state.map { list ->
         ContactSort.sorted(list.map(::summary))
     }
 
-    override fun observeContact(id: Long): Flow<Contact?> =
+    override fun observeContact(id: Long, lookupKey: String?): Flow<Contact?> =
         state.map { list -> list.firstOrNull { it.id == id } }
 
     override suspend fun create(draft: ContactDraft): Result<Long> {
@@ -58,8 +62,13 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
             email = clean.email,
             note = clean.note,
         )
-        return Result.success(id)
+        return Result.success(id).also {
+            draft.operationId?.let { operation -> createdByOperation[operation] = id }
+        }
     }
+
+    override suspend fun reconcileCreate(draft: ContactDraft): Result<Long?> =
+        Result.success(draft.operationId?.let(createdByOperation::get))
 
     override suspend fun update(id: Long, draft: ContactDraft): Result<Unit> {
         if (failNextSave) {
@@ -91,14 +100,14 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
         return Result.success(Unit)
     }
 
-    override suspend fun delete(id: Long): Result<Unit> {
+    override suspend fun delete(id: Long): Result<Boolean> {
         if (failNextDelete) {
             failNextDelete = false
             return Result.failure(IllegalStateException("Simulated delete failure"))
         }
         lastDeletedId = id
         state.value = state.value.filterNot { it.id == id }
-        return Result.success(Unit)
+        return Result.success(false)
     }
 
     override suspend fun setFavorite(id: Long, favorite: Boolean): Result<Unit> {
@@ -106,6 +115,7 @@ class FakeContactsRepository(initial: List<Contact> = emptyList()) : ContactsRep
             failNextFavorite = false
             return Result.failure(IllegalStateException("Simulated favorite failure"))
         }
+        favoriteGate?.await()
         lastFavorite = id to favorite
         state.value = state.value.map {
             if (it.id == id) it.copy(starred = favorite) else it

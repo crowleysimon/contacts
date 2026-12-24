@@ -85,11 +85,12 @@ fun SearchScreen(
     val resultsFocus = remember { FocusRequester() }
     val imeVisible = WindowInsets.isImeVisible
     var selected by rememberSaveable { mutableIntStateOf(0) }
-    var fieldValue by remember {
+    var fieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(query, selection = TextRange(query.length)))
     }
     var fieldFocused by remember { mutableStateOf(false) }
     var resultsFocused by remember { mutableStateOf(false) }
+    var focusArea by rememberSaveable { mutableIntStateOf(0) }
     val owner = remember { Any() }
     val selectedResult = results.getOrNull(selected)
     val selectedPhone = selectedResult?.primaryPhone
@@ -124,7 +125,7 @@ fun SearchScreen(
             entered = true
             fieldFocus.requestFocus()
             keyboard?.show()
-        } else if (query.isNotBlank()) {
+        } else if (focusArea == 1 && query.isNotBlank()) {
             resultsFocus.requestFocus()
         } else {
             fieldFocus.requestFocus()
@@ -140,11 +141,13 @@ fun SearchScreen(
     }
 
     fun moveToResults() {
+        focusArea = 1
         hideIme()
         resultsFocus.requestFocus()
     }
 
     fun moveToField() {
+        focusArea = 0
         fieldFocus.requestFocus()
     }
 
@@ -220,6 +223,7 @@ fun SearchScreen(
                 .focusRequester(fieldFocus)
                 .onFocusChanged { focusState ->
                     fieldFocused = focusState.isFocused
+                    if (focusState.isFocused) focusArea = 0
                     controller?.hardwareShortcutsEnabled = !focusState.isFocused
                 }
                 .onPreviewKeyEvent { event ->
@@ -291,6 +295,7 @@ fun SearchScreen(
                     .onFocusChanged { focusState ->
                         resultsFocused = focusState.isFocused
                         if (focusState.isFocused) {
+                            focusArea = 1
                             controller?.hardwareShortcutsEnabled = true
                         }
                     }
@@ -382,8 +387,12 @@ fun SearchRoute(
         results = results,
         callbacks = SearchCallbacks(
             onQueryChange = viewModel::setQuery,
-            onOpen = { navigator.push(Screen.Detail(it)) },
-            onActions = { navigator.push(Screen.Actions(it)) },
+            onOpen = { id ->
+                navigator.push(Screen.Detail(id, results.firstOrNull { it.id == id }?.lookupKey))
+            },
+            onActions = { id ->
+                navigator.push(Screen.Actions(id, results.firstOrNull { it.id == id }?.lookupKey))
+            },
             onClose = {
                 viewModel.setQuery("")
                 navigator.pop()

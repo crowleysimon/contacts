@@ -136,6 +136,24 @@ class ContactsActionsAndDeleteFlowTest {
     }
 
     @Test
+    fun backDuringFavoriteWriteStaysOnActionsUntilCompletion() {
+        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
+        composeRule.awaitText("Add to favourites")
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        repository.favoriteGate = gate
+
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.pressBack()
+        assertEquals(Screen.Actions(1L), navigator.current)
+        assertNull(repository.lastFavorite)
+
+        gate.complete(Unit)
+        composeRule.awaitText("0400 111 222")
+        assertEquals(Screen.Detail(1L), navigator.current)
+        assertEquals(1L to true, repository.lastFavorite)
+    }
+
+    @Test
     fun deleteFromDetailActionsCancelKeepsContactAndConfirmPopsToRoot() {
         // Home -> Detail(1) -> Actions(1)
         composeRule.pressKey(KeyEvent.KEYCODE_1)

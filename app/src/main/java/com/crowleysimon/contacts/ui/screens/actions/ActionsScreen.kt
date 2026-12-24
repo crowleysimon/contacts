@@ -1,5 +1,6 @@
 package com.crowleysimon.contacts.ui.screens.actions
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -30,6 +30,7 @@ import com.crowleysimon.contacts.R
 import com.crowleysimon.contacts.data.Contact
 import com.crowleysimon.contacts.ui.ContactIntents
 import com.crowleysimon.contacts.ui.ContactUiState
+import com.crowleysimon.contacts.ui.MutationCompletion
 import com.crowleysimon.contacts.ui.ContactsViewModel
 import com.crowleysimon.contacts.ui.LocalCanWriteContacts
 import com.crowleysimon.contacts.ui.hasWriteContacts
@@ -46,7 +47,6 @@ import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
 import com.crowleysimon.family.ui.input.numberedSemantics
 import com.crowleysimon.family.ui.input.shortcutNumberFor
-import kotlinx.coroutines.launch
 
 private sealed interface ActionItem {
     val key: String
@@ -186,6 +186,20 @@ fun ActionsScreen(
                 )
             }
 
+            ContactUiState.PermissionDenied, is ContactUiState.Error -> {
+                ScreenHeader(title = stringResource(R.string.title_actions))
+                EmptyState(
+                    title = stringResource(
+                        if (state == ContactUiState.PermissionDenied) {
+                            R.string.permission_denied_title
+                        } else {
+                            R.string.list_error
+                        },
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
             is ContactUiState.Loaded -> {
                 val loaded = contact!!
                 ScreenHeader(
@@ -263,7 +277,17 @@ fun ActionsScreen(
     if (confirmDelete) {
         ConfirmDialog(
             title = stringResource(R.string.action_delete_title),
-            message = stringResource(R.string.action_delete_message),
+            message = contact?.let { current ->
+                val localLabel = stringResource(R.string.account_this_device)
+                val writable = current.rawAccounts.filter { !it.readOnly }.map { it.label ?: localLabel }.distinct()
+                val affected = writable.ifEmpty { current.accountLabels }.joinToString(", ")
+                val preserved = current.rawAccounts.filter { it.readOnly }.map { it.label ?: localLabel }.distinct()
+                stringResource(R.string.action_delete_message, affected) +
+                    if (preserved.isEmpty()) "" else stringResource(
+                        R.string.action_delete_preserved,
+                        preserved.joinToString(", "),
+                    )
+            } ?: stringResource(R.string.action_delete_title),
             confirmLabel = stringResource(R.string.action_delete_confirm),
             cancelLabel = stringResource(R.string.common_cancel),
             onConfirm = {
@@ -290,34 +314,44 @@ private fun actionLabel(item: ActionItem): String = when (item) {
 @Composable
 fun ActionsRoute(
     id: Long,
+    lookupKey: String? = null,
     viewModel: ContactsViewModel,
     navigator: Navigator,
     controller: AppController,
 ) {
-    val state by remember(id) { viewModel.contactState(id) }
+    val state by remember(id, lookupKey) { viewModel.contactState(id, lookupKey) }
         .collectAsStateWithLifecycle(initialValue = ContactUiState.Loading)
-    val scope = rememberCoroutineScope()
-    var failed by remember { mutableStateOf(false) }
+    val mutation by viewModel.mutationState.collectAsStateWithLifecycle()
+    val contact = (state as? ContactUiState.Loaded)?.contact
+    // Consume Back until its completion is applied on this originating route.
+    BackHandler(enabled = mutation.inFlight) {}
+    LaunchedEffect(contact?.id, contact?.lookupKey) {
+        if (contact != null && (contact.id != id || contact.lookupKey != lookupKey)) {
+            navigator.reconcileContact(id, lookupKey, contact.id, contact.lookupKey)
+        }
+    }
+    LaunchedEffect(mutation.completion) {
+        when (mutation.completion) {
+            MutationCompletion.Favorite -> {
+                viewModel.clearMutation()
+                navigator.pop()
+            }
+            MutationCompletion.Deleted -> {
+                val remains = mutation.contactRemains
+                viewModel.clearMutation()
+                if (remains) navigator.pop() else navigator.popToRoot()
+            }
+            else -> Unit
+        }
+    }
 
     ActionsScreen(
         state = state,
-        onToggleFavorite = { contactId, favorite ->
-            scope.launch {
-                viewModel.setFavorite(contactId, favorite)
-                    .onSuccess { navigator.pop() }
-                    .onFailure { failed = true }
-            }
-        },
-        onDelete = { contactId ->
-            scope.launch {
-                viewModel.delete(contactId)
-                    .onSuccess { navigator.popToRoot() }
-                    .onFailure { failed = true }
-            }
-        },
-        onEdit = { contactId -> navigator.push(Screen.Edit(contactId)) },
+        onToggleFavorite = viewModel::setFavorite,
+        onDelete = viewModel::delete,
+        onEdit = { navigator.push(Screen.Edit(it, contact?.lookupKey)) },
         onBack = { navigator.pop() },
-        error = failed,
+        error = mutation.error,
         controller = controller,
     )
 }

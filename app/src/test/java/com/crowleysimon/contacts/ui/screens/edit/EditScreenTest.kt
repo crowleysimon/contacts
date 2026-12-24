@@ -81,7 +81,8 @@ class EditScreenTest {
                     missing = false,
                     save = { draft ->
                         captured = draft
-                        Result.success(1L)
+                        // Outward completion now belongs to the ViewModel, not this callback.
+                        saved = true
                     },
                     onSaved = { saved = true },
                     onBack = {},

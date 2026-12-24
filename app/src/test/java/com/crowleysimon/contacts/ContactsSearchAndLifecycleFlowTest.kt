@@ -115,6 +115,22 @@ class ContactsSearchAndLifecycleFlowTest {
     }
 
     @Test
+    fun searchQueryAndResultFocusSurviveActivityRecreation() {
+        press(KeyEvent.KEYCODE_POUND)
+        composeRule.onNode(hasSetTextAction()).performTextInput("Zoe")
+        composeRule.waitForIdle()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitForIdle()
+
+        assertEquals(Screen.Search, navigator.current)
+        composeRule.onNodeWithText("Zoe Parker", substring = true).assertIsDisplayed()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(Screen.Detail(2L), navigator.current)
+    }
+
+    @Test
     fun activityRecreationPreservesDetailScreen() {
         press(KeyEvent.KEYCODE_2)
         assertEquals(Screen.Detail(2L), navigator.current)

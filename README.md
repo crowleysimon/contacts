@@ -21,8 +21,12 @@ Looking up a number on a keypad phone ought to work the way old feature phones m
 - **T9 search** — search by name and phone number (including secondary numbers). The search field requests a numeric keypad and intercepts literal digits before a T9 IME can rewrite them.
 - **Detail view** — displays phone numbers, emails, postal addresses, notes, groups, and accounts.
 - **Platform handoffs** — dials via `ACTION_DIAL` (never requests `CALL_PHONE`), messages via `ACTION_SENDTO`, and opens emails and addresses in the system app.
-- **Create & edit** — create local contacts; edit display name, primary phone, primary email, and note; delete with confirmation; toggle favourites. Read-only accounts hide edit and delete actions instead of failing mid-write.
-- **State resilience** — permission, loading, empty, and error states plus process-death navigation restore.
+- **Create & edit** — create local contacts; edit a primary phone/email or note while retaining its exact raw-contact/data-row identity, and toggle favourites. Unchanged name components are retained. Read-only values fail visibly rather than being redirected to another account.
+- **Linked contacts** — deletion confirmation names the writable accounts affected and read-only accounts preserved. Deletes target only those explicit writable raw-contact IDs; no aggregate-wide delete is used.
+- **State resilience** — permission, loading, empty, and retryable error states preserve the last good snapshot. Detail resolves the saved contact lookup key, and drafts/search restore across process recreation.
+- **Provider access** — Home/Search share one observation; details use targeted queries with cooperative cancellation and change coalescing. Writes belong to the ViewModel and validate provider postconditions.
+
+**Process-death and write limits:** ViewModel-owned mutations survive configuration/activity recreation, not process death. A saved pending create is reconciled against its local raw-contact `SOURCE_ID` before retry. Providers may discard that marker or a process can die before it is saved, so exactly-once creation is not guaranteed. Provider batch/atomicity and account read-only behavior can differ by OEM.
 
 ### Deliberate v1 limits
 
