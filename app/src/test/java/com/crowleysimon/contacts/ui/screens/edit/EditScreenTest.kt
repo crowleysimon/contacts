@@ -28,9 +28,12 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.core.graphics.Insets
@@ -450,6 +453,45 @@ class EditScreenTest {
     }
 
     @Test
+    fun liveInFlightExitGuardSuppressesBackHintAndDiscardConfirmation() {
+        var saving by mutableStateOf(false)
+        var backCalls = 0
+        composeRule.setContent {
+            ContactsTheme {
+                EditScreen(
+                    existing = null,
+                    loading = false,
+                    missing = false,
+                    save = { Result.success(1L) },
+                    onSaved = {},
+                    saving = saving,
+                    canNavigateBack = { !saving },
+                    onBack = { backCalls++ },
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("field-name").performTextInput("Dirty draft")
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        composeRule.onNodeWithText("Discard changes?").assertExists()
+
+        composeRule.runOnIdle { saving = true }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Discard").onLast().performClick()
+        assertEquals(0, backCalls)
+        composeRule.onNodeWithText("Discard changes?").assertExists()
+
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        assertEquals(0, backCalls)
+        composeRule.onNodeWithText("Discard changes?").assertExists()
+        composeRule.onNodeWithTag("field-name").assertTextContains("Dirty draft")
+
+        composeRule.runOnIdle { saving = false }
+        composeRule.onAllNodesWithText("Discard").onLast().performClick()
+        assertEquals(1, backCalls)
+    }
+
+    @Test
     fun typingDigitTwoIntoNameFieldLiteralisesAsTwo() {
         var captured: ContactDraft? = null
         composeRule.setContent {
@@ -610,6 +652,73 @@ class EditScreenTest {
         assertEquals("42", captured?.phone)
         assertEquals("91", captured?.email)
         assertEquals("38", captured?.note)
+    }
+
+    @Test
+    fun restoredDraftSaveDoesNotDiscardDraft() {
+        var saveAttempts = 0
+        composeRule.setContent {
+            ContactsTheme {
+                EditScreen(
+                    existing = contact(id = 4, name = "Alice Smith"),
+                    loading = false,
+                    missing = false,
+                    identityResolving = true,
+                    restoredDraft = ContactDraft(name = "Alice Smith", operationId = "draft"),
+                    save = { saveAttempts++ },
+                    onSaved = {},
+                    onBack = {},
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").performTextClearance()
+        composeRule.onNodeWithTag("field-name").performTextInput("Updated name")
+        composeRule.onNodeWithTag("field-name").assertTextContains("Updated name")
+        assertEquals(0, saveAttempts)
+        composeRule.onNodeWithText("Resolving contact. Writes are temporarily unavailable.").assertExists()
+    }
+
+    @Test
+    fun `restored edit save keeps draft but exposes no save button until lookup resolves`() {
+        val restorationTester = StateRestorationTester(composeRule)
+        var restoring by mutableStateOf(true)
+        val saved = mutableListOf<ContactDraft>()
+        restorationTester.setContent {
+            ContactsTheme {
+                EditScreen(
+                    existing = contact(id = 5, name = "Alice", phone = "0400"),
+                    loading = false,
+                    missing = false,
+                    save = { saved += it },
+                    onSaved = {},
+                    identityResolving = restoring,
+                    onBack = {},
+                    controller = controller,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("field-name").performTextInput("Restored Alice")
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeRule.onNodeWithTag("contact-resolving").assertExists()
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            keyDown(androidx.compose.ui.input.key.Key.DirectionCenter)
+            keyUp(androidx.compose.ui.input.key.Key.DirectionCenter)
+        }
+        composeRule.onNodeWithTag("field-name").assertTextContains("Restored Alice")
+        assertEquals("Restored Alice", saved.last().name)
+
+        composeRule.runOnIdle { restoring = false }
+        composeRule.onNodeWithTag("hint-OK").assertExists()
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            keyDown(androidx.compose.ui.input.key.Key.DirectionCenter)
+            keyUp(androidx.compose.ui.input.key.Key.DirectionCenter)
+        }
+        assertEquals(2, saved.size)
+        assertEquals("Restored Alice", saved.last().name)
     }
 
     @Test

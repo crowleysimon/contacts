@@ -146,7 +146,14 @@ private fun ContactsShell(
 
     val stateHolder = rememberSaveableStateHolder()
     DisposableEffect(navigator, stateHolder) {
-        navigator.onPop = { popped -> stateHolder.removeState(popped.saveKey()) }
+        navigator.onPop = { popped ->
+            stateHolder.removeState(popped.saveKey())
+            if (popped is Screen.Edit && popped.id != null) {
+                // A created contact may have been rebound before the pop. Its
+                // operation UUID belongs only to the retired creation editor.
+                stateHolder.removeState(Screen.Edit(null, popped.lookupKey).saveKey())
+            }
+        }
         onDispose { navigator.onPop = null }
     }
 

@@ -5,6 +5,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.crowleysimon.contacts.ui.nav.AppController
+import com.crowleysimon.contacts.ui.nav.HardwareKey
+import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.ContactUiState
 import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.testing.grantWriteContacts
@@ -161,6 +167,49 @@ class ActionsScreenTest {
         composeRule.waitForIdle()
 
         assertEquals(7L to true, toggled)
+    }
+
+    @Test
+    fun `restored contact disables hardware and button writes until lookup resolves`() {
+        var state by mutableStateOf(
+            ContactUiState.Loaded(contact(id = 9, name = "Alice"), restored = true),
+        )
+        var favorite: Pair<Long, Boolean>? = null
+        var deleted: Long? = null
+        var edited: Long? = null
+        val controller = AppController(Navigator())
+        composeRule.setContent {
+            ContactsTheme {
+                ActionsScreen(
+                    state = state,
+                    onToggleFavorite = { id, value -> favorite = id to value },
+                    onDelete = { deleted = it },
+                    onEdit = { edited = it },
+                    onBack = {},
+                    resolving = state.restored,
+                    controller = controller,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("contact-resolving").assertExists()
+        composeRule.onNodeWithText("Add to favourites").assertDoesNotExist()
+        composeRule.onNodeWithText("Delete").assertDoesNotExist()
+        composeRule.onNodeWithText("Edit").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        composeRule.runOnIdle { controller.handleKey(HardwareKey.Call) }
+        assertEquals(null, favorite)
+        assertEquals(null, deleted)
+        assertEquals(null, edited)
+
+        composeRule.runOnIdle {
+            state = ContactUiState.Loaded(contact(id = 9, name = "Alice"))
+        }
+        composeRule.onNodeWithText("Add to favourites").assertExists()
+        composeRule.runOnIdle { controller.handleKey(HardwareKey.Call) }
+        assertEquals(9L to true, favorite)
+        assertEquals(null, deleted)
+        assertEquals(null, edited)
     }
 
     @Test

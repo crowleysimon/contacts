@@ -50,9 +50,13 @@ enum class MutationCompletion { Saved, Deleted, Favorite }
 data class MutationUiState(
     val inFlight: Boolean = false,
     val error: Boolean = false,
+    /** The requested write was not submitted; retry after current lookup resolution. */
+    val resolving: Boolean = false,
     val reconcileCreate: Boolean = false,
     val completion: MutationCompletion? = null,
     val savedId: Long? = null,
+    /** Identifies the save that owns a transient, error, or completed result. */
+    val operationId: String? = null,
     val contactRemains: Boolean = false,
 )
 
@@ -133,6 +137,13 @@ class ContactsViewModel @Inject constructor(
 
     private val detailStates = mutableMapOf<Pair<Long, String?>, StateFlow<ContactUiState>>()
 
+    // Saved contacts are display snapshots, never proof of current write identity.
+    // Only emission through observeContactState, using the exact requested ID and
+    // lookup key, populates this in-memory registry for the current ViewModel.
+    private val resolvedContacts = mutableMapOf<Pair<Long, String?>, Contact>()
+    private var resolvingIdentity: Pair<Long, String?>? = null
+    private fun contactKey(id: Long, lookupKey: String?) = id to lookupKey
+
     /** A good snapshot is retained across retries and process recreation. */
     fun savedContact(id: Long, lookupKey: String?): ContactUiState.Loaded? =
         savedState.get<String>(detailKey(id, lookupKey))?.fromSavedJson<Contact>()?.let { ContactUiState.Loaded(it, restored = true) }
@@ -154,6 +165,9 @@ class ContactsViewModel @Inject constructor(
 
     private fun observeContactState(id: Long, lookupKey: String?): Flow<ContactUiState> = refreshTick.flatMapLatest {
         flow {
+            // A refresh invalidates both restored snapshots and older fresh reads
+            // until this exact lookup produces a new provider result.
+            resolvedContacts.remove(contactKey(id, lookupKey))
             var last: ContactUiState = savedContact(id, lookupKey)
                 ?: ContactUiState.Loading
             emit(last)
@@ -162,9 +176,18 @@ class ContactsViewModel @Inject constructor(
                 try {
                     repository.observeContact(id, lookupKey).collect { contact ->
                         last = contact?.let {
+                            resolvedContacts[contactKey(id, lookupKey)] = it
+                            savedState[detailKey(id, lookupKey)] = it.toSavedJson()
                             cacheContact(it)
+                            if (resolvingIdentity == contactKey(id, lookupKey)) {
+                                resolvingIdentity = null
+                                _mutationState.value = MutationUiState()
+                            }
                             ContactUiState.Loaded(it)
-                        } ?: ContactUiState.Missing
+                        } ?: run {
+                            resolvedContacts.remove(contactKey(id, lookupKey))
+                            ContactUiState.Missing
+                        }
                         emit(last)
                     }
                     break
@@ -188,16 +211,17 @@ class ContactsViewModel @Inject constructor(
 
     /** Saved draft + target + operation key recovers an ambiguous provider call. */
     val pendingSaveId: StateFlow<Long?> = savedState.getStateFlow(KEY_PENDING_ID, null)
-    val pendingSaveDraft: StateFlow<ContactDraft?> = savedState.getStateFlow<String?>(KEY_PENDING_DRAFT, null)
-        .map { it?.fromSavedJson<ContactDraft>() }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, savedState.get<String>(KEY_PENDING_DRAFT)?.fromSavedJson())
+    private val _pendingSaveDraft = MutableStateFlow(
+        savedState.get<String>(KEY_PENDING_DRAFT)?.fromSavedJson<ContactDraft>(),
+    )
+    val pendingSaveDraft: StateFlow<ContactDraft?> = _pendingSaveDraft.asStateFlow()
     val savedPendingSaves: Flow<Boolean> = pendingSaveDraft.map { it != null }
 
     private val _mutationState = MutableStateFlow(
         if (pendingSaveId.value == 0L) {
-            MutationUiState(inFlight = true, reconcileCreate = true)
+            MutationUiState(inFlight = true, reconcileCreate = true, operationId = pendingSaveDraft.value?.operationId)
         } else {
-            MutationUiState(error = pendingSaveDraft.value != null)
+            MutationUiState(resolving = pendingSaveDraft.value != null, operationId = pendingSaveDraft.value?.operationId)
         },
     )
     val mutationState: StateFlow<MutationUiState> = _mutationState.asStateFlow()
@@ -209,22 +233,53 @@ class ContactsViewModel @Inject constructor(
         }
     }
 
-    /** Edits retain their optimistic baseline but resolve lookup/raw-row identity again. */
-    fun resumePendingEdit(originalId: Long, resolved: Contact): Boolean {
-        if (_mutationState.value.inFlight || pendingSaveId.value != originalId) return false
-        savedState[KEY_PENDING_ID] = resolved.id
+    /** Only the observation for the original lookup can authorize rebinding a pending edit. */
+    fun resumePendingEdit(originalId: Long, lookupKey: String?, resolved: Contact): Boolean {
+        val originalKey = contactKey(originalId, lookupKey)
+        if (_mutationState.value.inFlight ||
+            pendingSaveId.value != originalId ||
+            resolvedContacts[originalKey] != resolved ||
+            resolved.editSource?.contactId != resolved.id
+        ) {
+            return false
+        }
         val draft = pendingSaveDraft.value ?: return false
-        save(resolved.id, draft.copy(source = resolved.editSource))
+        val write = draft.copy(source = resolved.editSource)
+        resolvingIdentity = null
+        savedState[KEY_PENDING_ID] = resolved.id
+        startSave(resolved.id, write)
         return true
     }
 
+    /** A write not backed by current provider resolution is a visible no-op. */
+    private fun waitForResolution(id: Long, lookupKey: String?) {
+        resolvingIdentity = contactKey(id, lookupKey)
+        _mutationState.value = MutationUiState(resolving = true)
+    }
 
     /** Mutation jobs outlive composition/configuration; they own every provider call. */
-    fun save(id: Long?, draft: ContactDraft) {
+    fun save(id: Long?, draft: ContactDraft, lookupKey: String? = null) {
+        if (_mutationState.value.inFlight) return
+        // Creation has no existing target and remains available while details resolve.
+        if (id != null) {
+            val resolved = resolvedContacts[contactKey(id, lookupKey)]?.takeIf { it.id == id }
+            // The source must be the freshly read row identity, not an aggregate
+            // snapshot retained by the editor. A pending edit uses the provenance-
+            // checked resumePendingEdit path instead of substituting that identity.
+            if (resolved == null || draft.source == null || draft.source != resolved.editSource) {
+                waitForResolution(id, lookupKey)
+                return
+            }
+        }
+        resolvingIdentity = null
+        startSave(id, draft)
+    }
+
+    private fun startSave(id: Long?, draft: ContactDraft) {
         if (_mutationState.value.inFlight) return
         val reconcileFirst = id == null && _mutationState.value.reconcileCreate
         val savedDraft = pendingSaveDraft.value
-        val operationId = if (
+        val operationId = draft.operationId ?: if (
             (reconcileFirst || (id != null && pendingSaveId.value == id)) && savedDraft?.operationId != null
         ) {
             savedDraft.operationId
@@ -235,8 +290,13 @@ class ContactsViewModel @Inject constructor(
         savedState[KEY_PENDING_CREATE] = id == null
         savedState[KEY_CREATE_OPERATION] = operationId
         savedState[KEY_PENDING_ID] = id ?: 0L
+        _pendingSaveDraft.value = write
         savedState[KEY_PENDING_DRAFT] = write.toSavedJson()
-        _mutationState.value = MutationUiState(inFlight = true, reconcileCreate = reconcileFirst)
+        _mutationState.value = MutationUiState(
+            inFlight = true,
+            reconcileCreate = reconcileFirst,
+            operationId = operationId,
+        )
         viewModelScope.launch { performSavedWrite(id, write, reconcileFirst) }
     }
 
@@ -259,15 +319,25 @@ class ContactsViewModel @Inject constructor(
             _mutationState.value = MutationUiState(
                 completion = MutationCompletion.Saved,
                 savedId = savedId,
+                operationId = draft.operationId,
             )
         }.onFailure {
             // Providers that discard SOURCE_ID cannot guarantee exactly-once writes.
-            _mutationState.value = MutationUiState(error = true, reconcileCreate = id == null)
+            _mutationState.value = MutationUiState(
+                error = true,
+                reconcileCreate = id == null,
+                operationId = draft.operationId,
+            )
         }
     }
 
-    fun delete(id: Long) {
-        if (_mutationState.value.inFlight) return
+    fun delete(id: Long, lookupKey: String? = null): Boolean {
+        if (_mutationState.value.inFlight) return false
+        if (resolvedContacts[contactKey(id, lookupKey)]?.id != id) {
+            waitForResolution(id, lookupKey)
+            return false
+        }
+        resolvingIdentity = null
         _mutationState.value = MutationUiState(inFlight = true)
         viewModelScope.launch {
             repository.delete(id).onSuccess { remains ->
@@ -279,10 +349,16 @@ class ContactsViewModel @Inject constructor(
                 _mutationState.value = MutationUiState(error = true)
             }
         }
+        return true
     }
 
-    fun setFavorite(id: Long, favorite: Boolean) {
-        if (_mutationState.value.inFlight) return
+    fun setFavorite(id: Long, favorite: Boolean, lookupKey: String? = null): Boolean {
+        if (_mutationState.value.inFlight) return false
+        if (resolvedContacts[contactKey(id, lookupKey)]?.id != id) {
+            waitForResolution(id, lookupKey)
+            return false
+        }
+        resolvingIdentity = null
         _mutationState.value = MutationUiState(inFlight = true)
         viewModelScope.launch {
             repository.setFavorite(id, favorite).onSuccess {
@@ -291,10 +367,14 @@ class ContactsViewModel @Inject constructor(
                 _mutationState.value = MutationUiState(error = true)
             }
         }
+        return true
     }
 
     fun abandonSave(id: Long?) {
         val pendingId = savedState.get<Long>(KEY_PENDING_ID) ?: return
+        // Submission cannot be cancelled by navigation. Retain both operation
+        // metadata and the draft until the provider resolves the write.
+        if (_mutationState.value.inFlight) return
         if (pendingId == (id ?: 0L)) {
             clearPendingSave()
             if (!_mutationState.value.inFlight) _mutationState.value = MutationUiState()
@@ -302,6 +382,7 @@ class ContactsViewModel @Inject constructor(
     }
 
     private fun clearPendingSave() {
+        _pendingSaveDraft.value = null
         savedState[KEY_PENDING_CREATE] = false
         savedState.remove<String>(KEY_CREATE_OPERATION)
         savedState.remove<Long>(KEY_PENDING_ID)
@@ -309,6 +390,7 @@ class ContactsViewModel @Inject constructor(
     }
 
     fun clearMutation() {
+        resolvingIdentity = null
         if (!_mutationState.value.inFlight) _mutationState.value = MutationUiState()
     }
 

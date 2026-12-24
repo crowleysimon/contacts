@@ -92,14 +92,16 @@ fun ActionsScreen(
     onEdit: (Long) -> Unit,
     onBack: () -> Unit,
     error: Boolean = false,
+    resolving: Boolean = false,
+    onRetry: () -> Unit = {},
     controller: AppController? = null,
     modifier: Modifier = Modifier,
 ) {
     val contact = (state as? ContactUiState.Loaded)?.contact
     val context = LocalContext.current
     val contextCanWrite = remember(context) { context.hasWriteContacts() }
-    val canWrite = LocalCanWriteContacts.current ?: contextCanWrite
-    val items = remember(contact, canWrite) {
+    val canWrite = (LocalCanWriteContacts.current ?: contextCanWrite) && !resolving
+    val items = remember(contact, canWrite, resolving) {
         contact?.let { actionItems(it, canWrite) } ?: emptyList()
     }
     var selected by rememberSaveable(contact?.id) { mutableIntStateOf(0) }
@@ -206,6 +208,15 @@ fun ActionsScreen(
                     title = stringResource(R.string.title_actions),
                     subtitle = loaded.displayName.ifBlank { stringResource(R.string.contact_unnamed) },
                 )
+                if (resolving) {
+                    Text(
+                        text = stringResource(R.string.contact_resolving),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .testTag("contact-resolving"),
+                    )
+                }
                 if (error) {
                     Text(
                         text = stringResource(R.string.action_error),
@@ -253,6 +264,9 @@ fun ActionsScreen(
         }
         HintBar(
             hints = buildList {
+                if (resolving) {
+                    add(Hint("Retry", stringResource(R.string.hint_retry), onRetry))
+                }
                 val selectedItem = latestItems.getOrNull(latestSelected)
                 if (selectedItem != null) {
                     add(
@@ -274,7 +288,7 @@ fun ActionsScreen(
         )
     }
 
-    if (confirmDelete) {
+    if (confirmDelete && !resolving) {
         ConfirmDialog(
             title = stringResource(R.string.action_delete_title),
             message = contact?.let { current ->
@@ -323,23 +337,40 @@ fun ActionsRoute(
         .collectAsStateWithLifecycle(initialValue = ContactUiState.Loading)
     val mutation by viewModel.mutationState.collectAsStateWithLifecycle()
     val contact = (state as? ContactUiState.Loaded)?.contact
-    // Consume Back until its completion is applied on this originating route.
-    BackHandler(enabled = mutation.inFlight) {}
-    LaunchedEffect(contact?.id, contact?.lookupKey) {
-        if (contact != null && (contact.id != id || contact.lookupKey != lookupKey)) {
+    var pendingAction by rememberSaveable { mutableStateOf<MutationCompletion?>(null) }
+    val currentPendingAction by rememberUpdatedState(pendingAction)
+    fun canNavigateAway(): Boolean =
+        currentPendingAction == null ||
+            (viewModel.mutationState.value.completion == currentPendingAction &&
+                !viewModel.mutationState.value.inFlight)
+    // Only an operation started on this route owns Back. In particular, a Saved
+    // result left by an Editor is unrelated and must never trap Back on Actions.
+    BackHandler {
+        if (canNavigateAway()) navigator.pop()
+    }
+    LaunchedEffect(state) {
+        val loaded = state as? ContactUiState.Loaded
+        if (loaded != null && !loaded.restored &&
+            (contact != null && (contact.id != id || contact.lookupKey != lookupKey))
+        ) {
             navigator.reconcileContact(id, lookupKey, contact.id, contact.lookupKey)
         }
     }
-    LaunchedEffect(mutation.completion) {
+    LaunchedEffect(mutation, pendingAction) {
+        val requested = pendingAction ?: return@LaunchedEffect
+        if (mutation.inFlight) return@LaunchedEffect
+        pendingAction = null
         when (mutation.completion) {
-            MutationCompletion.Favorite -> {
+            MutationCompletion.Favorite if requested == MutationCompletion.Favorite -> {
                 viewModel.clearMutation()
-                navigator.pop()
+                if ((navigator.current as? Screen.Actions)?.id == id) navigator.pop()
             }
-            MutationCompletion.Deleted -> {
+            MutationCompletion.Deleted if requested == MutationCompletion.Deleted -> {
                 val remains = mutation.contactRemains
                 viewModel.clearMutation()
-                if (remains) navigator.pop() else navigator.popToRoot()
+                if ((navigator.current as? Screen.Actions)?.id == id) {
+                    if (remains) navigator.pop() else navigator.popToRoot()
+                }
             }
             else -> Unit
         }
@@ -347,11 +378,23 @@ fun ActionsRoute(
 
     ActionsScreen(
         state = state,
-        onToggleFavorite = viewModel::setFavorite,
-        onDelete = viewModel::delete,
+        onToggleFavorite = { contactId, favorite ->
+            // Synchronous acceptance identifies the route that owns this write,
+            // even if an already-completed fake provider bypasses any in-flight frame.
+            if (viewModel.setFavorite(contactId, favorite, contact?.lookupKey ?: lookupKey)) {
+                pendingAction = MutationCompletion.Favorite
+            }
+        },
+        onDelete = { contactId ->
+            if (viewModel.delete(contactId, contact?.lookupKey ?: lookupKey)) {
+                pendingAction = MutationCompletion.Deleted
+            }
+        },
         onEdit = { navigator.push(Screen.Edit(it, contact?.lookupKey)) },
-        onBack = { navigator.pop() },
+        onBack = { if (canNavigateAway()) navigator.pop() },
         error = mutation.error,
+        resolving = (state as? ContactUiState.Loaded)?.restored == true || mutation.resolving,
+        onRetry = viewModel::refresh,
         controller = controller,
     )
 }

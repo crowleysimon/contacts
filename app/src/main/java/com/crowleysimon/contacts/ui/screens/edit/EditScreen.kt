@@ -54,6 +54,8 @@ import com.crowleysimon.contacts.ui.hasWriteContacts
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
 import com.crowleysimon.contacts.ui.nav.Navigator
+import com.crowleysimon.contacts.ui.nav.Screen
+import java.util.UUID
 import com.crowleysimon.contacts.ui.MutationCompletion
 import com.crowleysimon.family.ui.components.ConfirmDialog
 import com.crowleysimon.family.ui.components.EmptyState
@@ -74,7 +76,11 @@ fun EditScreen(
     saving: Boolean = false,
     saveError: Boolean = false,
     saved: Boolean = false,
+    identityResolving: Boolean = false,
+    onRetryIdentity: () -> Unit = {},
     onBack: () -> Unit,
+    /** Consult live route state at the native exit, not a previous UI frame. */
+    canNavigateBack: () -> Boolean = { true },
     controller: AppController? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -185,6 +191,12 @@ fun EditScreen(
                 ContactDraftValues(initialName, initialPhone, initialEmail, initialNote)
             },
         ).normalized()
+        if (existing != null && identityResolving) {
+            // Keep the editable draft, but let the ViewModel expose its safe
+            // resolution no-op. A restored aggregate cannot authorize an edit.
+            save(draft)
+            return
+        }
         if (!draft.isSavable()) {
             errorRes = R.string.edit_error_name_or_phone
             return
@@ -224,7 +236,7 @@ fun EditScreen(
     }
 
     val latestSave by rememberUpdatedState(::saveNow)
-    DisposableEffect(controller, name, phone, email, note, saving, existing?.readOnly) {
+    DisposableEffect(controller, name, phone, email, note, saving, existing?.readOnly, identityResolving) {
         controller?.setKeyOverride(owner) { key ->
             when (key) {
                 HardwareKey.Call -> {
@@ -259,7 +271,7 @@ fun EditScreen(
     }
 
     BackHandler {
-        if (saving) return@BackHandler
+        if (saving || !canNavigateBack()) return@BackHandler
         if (draftIsDirty()) discard = true else onBack()
     }
 
@@ -323,6 +335,16 @@ fun EditScreen(
                             modifier = Modifier
                                 .padding(horizontal = 20.dp, vertical = 6.dp)
                                 .testTag("edit-write-denied"),
+                        )
+                    }
+                    if (identityResolving) {
+                        Text(
+                            text = stringResource(R.string.contact_resolving),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(horizontal = 20.dp, vertical = 6.dp)
+                                .testTag("contact-resolving"),
                         )
                     }
                     (errorRes ?: if (saveError) R.string.edit_error_save else null)?.let { res ->
@@ -396,8 +418,10 @@ fun EditScreen(
                 emptyList()
             } else {
                 buildList {
-                    if (canWrite) {
+                    if (canWrite && !identityResolving) {
                         add(Hint("OK", stringResource(R.string.hint_save), ::saveNow))
+                    } else if (identityResolving) {
+                        add(Hint("Retry", stringResource(R.string.hint_retry), onRetryIdentity))
                     }
                     add(
                         editBackHint(
@@ -412,7 +436,11 @@ fun EditScreen(
                             dirty = dirty,
                             onErase = ::eraseFocusedField,
                             onHideKeyboard = { keyboard?.hide() },
-                            onBack = { if (dirty) discard = true else onBack() },
+                            onBack = {
+                                if (canNavigateBack()) {
+                                    if (dirty) discard = true else onBack()
+                                }
+                            },
                         ),
                     )
                 }
@@ -427,8 +455,10 @@ fun EditScreen(
             confirmLabel = stringResource(R.string.edit_discard_confirm),
             cancelLabel = stringResource(R.string.common_cancel),
             onConfirm = {
-                discard = false
-                onBack()
+                if (canNavigateBack()) {
+                    discard = false
+                    onBack()
+                }
             },
             onDismiss = { discard = false },
         )
@@ -484,12 +514,27 @@ fun EditRoute(
     val mutation by viewModel.mutationState.collectAsStateWithLifecycle()
     val pendingDraft by viewModel.pendingSaveDraft.collectAsStateWithLifecycle()
     val pendingId by viewModel.pendingSaveId.collectAsStateWithLifecycle()
+    val saveOperationId = rememberSaveable(id, lookupKey) { UUID.randomUUID().toString() }
     LaunchedEffect(mutation) {
-        if (mutation.completion == MutationCompletion.Saved) {
-            mutation.savedId?.let { navigator.updateCurrentContactId(it) }
-            viewModel.clearMutation()
-            navigator.pop()
+        // Only the editor that submitted this operation may consume its result.
+        // An older editor's Saved value must not navigate a newly opened editor.
+        if (mutation.completion == MutationCompletion.Saved &&
+            mutation.operationId != null && mutation.operationId == saveOperationId
+        ) {
+            val current = navigator.current as? Screen.Edit
+            if (current?.id == id || (id == null && current?.id == mutation.savedId)) {
+                mutation.savedId?.let { navigator.updateCurrentContactId(it) }
+                viewModel.clearMutation()
+                navigator.pop()
+            }
         }
+    }
+    fun onBack() {
+        // Compose may not have delivered inFlight before a hardware Back event.
+        // Never abandon a submitted provider request or pop on a stale flag.
+        if (viewModel.mutationState.value.inFlight) return
+        viewModel.abandonSave(id)
+        navigator.pop()
     }
     if (id == null) {
         EditScreen(
@@ -497,15 +542,15 @@ fun EditRoute(
             restoredDraft = pendingDraft?.takeIf { pendingId == 0L },
             loading = false,
             missing = false,
-            save = { draft -> viewModel.save(null, draft) },
+            save = { draft ->
+                viewModel.save(null, draft.copy(operationId = saveOperationId))
+            },
             saving = mutation.inFlight,
             saveError = mutation.error,
-            saved = mutation.completion == MutationCompletion.Saved,
+            saved = mutation.completion == MutationCompletion.Saved && mutation.operationId == saveOperationId,
             onSaved = {},
-            onBack = {
-                viewModel.abandonSave(null)
-                navigator.pop()
-            },
+            onBack = ::onBack,
+            canNavigateBack = { !viewModel.mutationState.value.inFlight },
             controller = controller,
         )
     } else {
@@ -520,7 +565,7 @@ fun EditRoute(
             val resolved = loaded?.contact?.takeIf { !loaded.restored }
             if (resolved != null) {
                 // Cached content is for display only; pending writes require a fresh lookup result.
-                if (pendingId == id && pendingDraft != null) viewModel.resumePendingEdit(id, resolved)
+                if (pendingId == id && pendingDraft != null) viewModel.resumePendingEdit(id, lookupKey, resolved)
 
                 navigator.reconcileContact(id, lookupKey, resolved.id, resolved.lookupKey)
             }
@@ -530,15 +575,21 @@ fun EditRoute(
             restoredDraft = pendingDraft?.takeIf { pendingId == id },
             loading = state is ContactUiState.Loading && contact == null,
             missing = state is ContactUiState.Missing && contact == null,
-            save = { draft -> viewModel.save(contact?.id ?: id, draft) },
+            save = { draft ->
+                viewModel.save(
+                    contact?.id ?: id,
+                    draft.copy(operationId = saveOperationId),
+                    contact?.lookupKey ?: lookupKey,
+                )
+            },
             saving = mutation.inFlight,
             saveError = mutation.error,
-            saved = mutation.completion == MutationCompletion.Saved,
+            saved = mutation.completion == MutationCompletion.Saved && mutation.operationId == saveOperationId,
             onSaved = {},
-            onBack = {
-                viewModel.abandonSave(id)
-                navigator.pop()
-            },
+            identityResolving = (state as? ContactUiState.Loaded)?.restored == true || mutation.resolving,
+            onRetryIdentity = viewModel::refresh,
+            onBack = ::onBack,
+            canNavigateBack = { !viewModel.mutationState.value.inFlight },
             controller = controller,
         )
     }

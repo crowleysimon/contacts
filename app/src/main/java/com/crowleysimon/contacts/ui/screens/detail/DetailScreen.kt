@@ -101,6 +101,8 @@ fun DetailScreen(
     var selected by rememberSaveable(contact?.id) { mutableIntStateOf(0) }
     val owner = remember { Any() }
     val latestContact by rememberUpdatedState(contact)
+    val identityResolved = (state as? ContactUiState.Loaded)?.restored == false
+    val latestIdentityResolved by rememberUpdatedState(identityResolved)
 
     LaunchedEffect(items.size) {
         selected = selected.coerceIn(0, maxOf(0, items.lastIndex))
@@ -117,7 +119,7 @@ fun DetailScreen(
                 }
 
                 HardwareKey.Star -> {
-                    latestContact?.let {
+                    latestContact?.takeIf { latestIdentityResolved }?.let {
                         callbacks.onActions(it.id)
                         true
                     } ?: false
@@ -188,6 +190,15 @@ fun DetailScreen(
                         contact.accountLabels.joinToString(", ").takeIf { it.isNotBlank() }
                     },
                 )
+                if (state.restored) {
+                    Text(
+                        text = stringResource(R.string.contact_resolving),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .testTag("contact-resolving"),
+                    )
+                }
                 if (state.error) {
                     Text(
                         text = stringResource(R.string.list_provider_error),
@@ -234,7 +245,7 @@ fun DetailScreen(
                                 ),
                             )
                         }
-                        add(
+                        if (!state.restored) add(
                             Hint(
                                 "*",
                                 stringResource(R.string.hint_actions),
@@ -335,8 +346,11 @@ fun DetailRoute(
     val state by remember(id, lookupKey) { viewModel.contactState(id, lookupKey) }
         .collectAsStateWithLifecycle(initialValue = ContactUiState.Loading)
     val contact = (state as? ContactUiState.Loaded)?.contact
-    LaunchedEffect(contact?.id, contact?.lookupKey) {
-        if (contact != null && (contact.id != id || contact.lookupKey != lookupKey)) {
+    LaunchedEffect(state) {
+        val loaded = state as? ContactUiState.Loaded
+        if (loaded != null && !loaded.restored &&
+            (contact != null && (contact.id != id || contact.lookupKey != lookupKey))
+        ) {
             navigator.reconcileContact(id, lookupKey, contact.id, contact.lookupKey)
         }
     }

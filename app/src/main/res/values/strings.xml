@@ -56,6 +56,7 @@
     <string name="detail_email">Email</string>
     <string name="detail_phone">Phone</string>
     <string name="detail_read_only">Read-only account</string>
+    <string name="contact_resolving">Resolving contact. Writes are temporarily unavailable.</string>
 
     <!-- Phone types -->
     <string name="phone_mobile">Mobile</string>

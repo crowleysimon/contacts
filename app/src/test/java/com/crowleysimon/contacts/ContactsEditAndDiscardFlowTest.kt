@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.ViewModelProvider
 import com.crowleysimon.contacts.testing.awaitTag
 import com.crowleysimon.contacts.testing.awaitText
 import com.crowleysimon.contacts.testing.awaitTextGone
@@ -19,6 +20,7 @@ import com.crowleysimon.contacts.testing.permissionsRule
 import com.crowleysimon.contacts.testing.pressBack
 import com.crowleysimon.contacts.testing.pressKey
 import com.crowleysimon.contacts.ui.FakeContactsRepository
+import com.crowleysimon.contacts.ui.ContactsViewModel
 import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
@@ -131,6 +133,65 @@ class ContactsEditAndDiscardFlowTest {
         assertEquals(Screen.Home, navigator.current)
         assertEquals("", repository.lastDraft?.name)
         assertEquals("0412", repository.lastDraft?.phone)
+    }
+
+    @Test
+    fun backDuringSaveKeepsPendingDraftAndCompletionOnTheOriginatingEditor() {
+        repository.saveGate = kotlinx.coroutines.CompletableDeferred()
+        lateinit var viewModel: ContactsViewModel
+        composeRule.activityRule.scenario.onActivity {
+            viewModel = ViewModelProvider(it)[ContactsViewModel::class.java]
+        }
+        composeRule.pressKey(KeyEvent.KEYCODE_CALL)
+        composeRule.awaitText("New contact")
+        composeRule.awaitTag("field-name")
+        composeRule.onNodeWithTag("field-name").performTextInput("Pending Save")
+
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.waitUntil { viewModel.mutationState.value.inFlight }
+        val savedDraft = viewModel.pendingSaveDraft.value
+        assertEquals(0L, viewModel.pendingSaveId.value)
+        assertEquals("Pending Save", savedDraft?.name)
+
+        // Both system Back and a pre-frame Back hint are safe native exits only
+        // after this actual outstanding provider write resolves.
+        composeRule.pressBack()
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        assertEquals(Screen.Edit(null), navigator.current)
+        assertEquals(savedDraft, viewModel.pendingSaveDraft.value)
+        composeRule.onNodeWithText("Discard changes?").assertDoesNotExist()
+
+        repository.saveGate?.complete(Unit)
+        composeRule.waitUntil(5_000) { navigator.current == Screen.Home }
+        assertEquals(Screen.Home, navigator.current)
+        composeRule.waitUntil(5_000) { viewModel.pendingSaveDraft.value == null }
+        assertNull(viewModel.pendingSaveDraft.value)
+        assertNull(viewModel.mutationState.value.completion)
+
+        composeRule.onNodeWithTag("home-screen").assertIsDisplayed()
+
+        // A later editor must not consume an already handled Saved value.
+        composeRule.pressKey(KeyEvent.KEYCODE_CALL)
+        composeRule.awaitText("New contact")
+        composeRule.waitForIdle()
+        assertEquals(Screen.Edit(null), navigator.current)
+
+        // Even an unconsumed result from elsewhere is not this editor's result.
+        viewModel.save(
+            null,
+            com.crowleysimon.contacts.data.ContactDraft(
+                name = "Saved elsewhere",
+                operationId = "another-editor",
+            ),
+        )
+        composeRule.waitUntil { viewModel.mutationState.value.savedId != null }
+        composeRule.pressBack()
+        composeRule.waitUntil { navigator.current == Screen.Home }
+        composeRule.onNodeWithTag("home-screen").assertIsDisplayed()
+        composeRule.pressKey(KeyEvent.KEYCODE_CALL)
+        composeRule.awaitText("New contact")
+        composeRule.waitForIdle()
+        assertEquals(Screen.Edit(null), navigator.current)
     }
 
     @Test
