@@ -3,31 +3,23 @@ package com.crowleysimon.contacts
 import android.Manifest
 import android.app.Application
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.test.core.app.ApplicationProvider
+import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
+import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
+import com.crowleysimon.contacts.testing.robots.NavigatorRobot
 import com.crowleysimon.contacts.ui.FakeContactsRepository
 import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
-import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @HiltAndroidTest
@@ -35,22 +27,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class ContactsCreateEditDeleteFlowTest {
 
-    @get:Rule(order = 0)
-    val hiltRule = HiltAndroidRule(this)
+    @get:Rule
+    val contactsFlow = ContactsFlowHarness(
+        this,
+        Manifest.permission.READ_CONTACTS,
+        Manifest.permission.WRITE_CONTACTS,
+    )
 
-    @get:Rule(order = 1)
-    val grantPermissionsRule = object : ExternalResource() {
-        override fun before() {
-            val app = ApplicationProvider.getApplicationContext<Application>()
-            Shadows.shadowOf(app).grantPermissions(
-                Manifest.permission.READ_CONTACTS,
-                Manifest.permission.WRITE_CONTACTS,
-            )
-        }
-    }
-
-    @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    private val robot get() = contactsFlow.app
 
     @Inject
     lateinit var repository: FakeContactsRepository
@@ -58,86 +42,78 @@ class ContactsCreateEditDeleteFlowTest {
     @Inject
     lateinit var navigator: Navigator
 
+    private val navigation get() = NavigatorRobot(navigator)
+
+    private val home get() = robot.home
+    private val detail get() = robot.detail
+    private val actions get() = robot.actions
+    private val editor get() = robot.edit
+
     @Before
     fun setUp() {
-        hiltRule.inject()
+        contactsFlow.inject()
         repository.seed(
             listOf(
-                contact(id = 1, name = "Alice Smith", phone = "0400 111 222"),
-                contact(id = 2, name = "Read Only Contact", phone = "0400 999 000", readOnly = true),
+                ContactFixtures.alice(),
+                ContactFixtures.readOnlyContact(),
             ),
         )
-        composeRule.waitForIdle()
-    }
-
-    private fun press(keyCode: Int, repeatCount: Int = 0) {
-        composeRule.runOnUiThread {
-            composeRule.activity.dispatchKeyEvent(
-                KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, keyCode, repeatCount),
-            )
-            composeRule.activity.dispatchKeyEvent(
-                KeyEvent(0L, 0L, KeyEvent.ACTION_UP, keyCode, 0),
-            )
-        }
-        composeRule.waitForIdle()
+        robot.waitForIdle()
     }
 
     @Test
     fun callOnHomeCreatesNewContactAndValidationClearsOnceTyped() {
-        press(KeyEvent.KEYCODE_CALL)
-        assertEquals(Screen.Edit(null), navigator.current)
+        val editor = home.newContact()
+        navigation.assertEditor()
 
         // Attempt empty save -> validation error appears.
-        composeRule.onNodeWithText("Save").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Enter a name or a phone number", substring = true).assertIsDisplayed()
+        editor.clickText("Save")
+        robot.waitForIdle()
+        editor.assertTextDisplayed("Enter a name or a phone number", substring = true)
 
         // Typing a name clears the validation error and enables saving.
-        composeRule.onAllNodes(hasSetTextAction())[0].performTextInput("Clara Oswald")
-        composeRule.waitForIdle()
-        assertTrue(
-            composeRule.onAllNodesWithText("Enter a name or a phone number", substring = true)
-                .fetchSemanticsNodes().isEmpty(),
-        )
+        editor.enterText("Clara Oswald", fieldIndex = 0)
+        robot.waitForIdle()
+        assertFalse(editor.textExists("Enter a name or a phone number", substring = true))
 
-        composeRule.onNodeWithText("Save").performClick()
-        composeRule.waitForIdle()
+        editor.clickText("Save")
+        robot.waitForIdle()
         assertEquals("Clara Oswald", repository.lastDraft?.name)
     }
 
     @Test
     fun actionsMenuFavoriteToggleAndDeleteConfirmFlow() {
         // Open Actions from Home via * on Alice Smith.
-        press(KeyEvent.KEYCODE_STAR)
-        assertEquals(Screen.Actions(1L), navigator.current)
+        home.openActionsWithKeyPair()
+        navigation.assertActions(1L)
 
         // Shortcut 1 toggles favorite.
-        press(KeyEvent.KEYCODE_1)
+        actions.pressKeyPair(KeyEvent.KEYCODE_1)
         assertEquals(1L to true, repository.lastFavorite)
 
         // Reopen Actions if popped, then delete via shortcut 5 -> ConfirmDialog.
         if (navigator.current != Screen.Actions(1L)) {
-            press(KeyEvent.KEYCODE_STAR)
+            home.openActionsWithKeyPair()
         }
-        composeRule.onNodeWithText("Delete", substring = true).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        actions.clickText("Delete", substring = true)
+        robot.waitForIdle()
+        actions.deleteConfirmation().assertActionDisplayed("Cancel")
 
         // Confirm delete removes contact and returns to Home.
-        composeRule.onNodeWithText("Delete contact").performClick()
-        composeRule.waitForIdle()
+        actions.deleteConfirmation().confirmWithText("Delete contact")
+        robot.waitForIdle()
         assertEquals(1L, repository.lastDeletedId)
-        assertEquals(Screen.Home, navigator.current)
+        navigation.assertHome()
     }
 
     @Test
     fun readOnlyContactHidesEditAndDeleteInActions() {
-        press(KeyEvent.KEYCODE_2)
-        assertEquals(Screen.Detail(2L), navigator.current)
-        press(KeyEvent.KEYCODE_STAR)
-        assertEquals(Screen.Actions(2L), navigator.current)
+        val detail = home.openContactWithShortcut(2)
+        navigation.assertDetail(2L)
+        detail.pressKeyPair(KeyEvent.KEYCODE_STAR)
+        navigation.assertActions(2L)
 
-        assertTrue(composeRule.onAllNodesWithText("Edit", substring = true).fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithText("Delete", substring = true).fetchSemanticsNodes().isEmpty())
+        assertFalse(actions.textExists("Edit", substring = true))
+        assertFalse(actions.textExists("Delete", substring = true))
     }
 }

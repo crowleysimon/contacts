@@ -4,25 +4,21 @@ import android.Manifest
 import android.content.Intent
 import android.provider.ContactsContract
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
+import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
+import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
+import com.crowleysimon.contacts.testing.robots.NavigatorRobot
+import com.crowleysimon.contacts.testing.robots.StartedIntentRobot
 import com.crowleysimon.contacts.data.EmailAddress
 import com.crowleysimon.contacts.data.PhoneNumber
-import com.crowleysimon.contacts.testing.awaitText
-import com.crowleysimon.contacts.testing.permissionsRule
-import com.crowleysimon.contacts.testing.pressBack
-import com.crowleysimon.contacts.testing.pressKey
 import com.crowleysimon.contacts.ui.FakeContactsRepository
 import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
-import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -39,17 +35,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class ContactsDetailIntentsAndNavigationFlowTest {
 
-    @get:Rule(order = 0)
-    val hiltRule = HiltAndroidRule(this)
-
-    @get:Rule(order = 1)
-    val grantPermissionsRule = permissionsRule(
+    @get:Rule
+    val contactsFlow = ContactsFlowHarness(
+        this,
         Manifest.permission.READ_CONTACTS,
         Manifest.permission.WRITE_CONTACTS,
     )
 
-    @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    private val robot get() = contactsFlow.app
 
     @Inject
     lateinit var repository: FakeContactsRepository
@@ -57,180 +50,143 @@ class ContactsDetailIntentsAndNavigationFlowTest {
     @Inject
     lateinit var navigator: Navigator
 
+    private val navigation get() = NavigatorRobot(navigator)
+    private val intents get() = StartedIntentRobot { robot.nextStartedActivity() }
+
+    private val home get() = robot.home
+    private val detail get() = robot.detail
+    private val actions get() = robot.actions
+    private val editor get() = robot.edit
+
     @Before
     fun setUp() {
-        hiltRule.inject()
+        contactsFlow.inject()
         repository.seed(
             listOf(
-                contact(
-                    id = 1,
-                    name = "Alice Smith",
-                    phone = "0400 111 222",
-                    email = "alice@example.com",
-                    note = "Call after lunch",
-                ).copy(
-                    phones = listOf(
-                        PhoneNumber("0400 111 222", ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, true),
-                        PhoneNumber("02 9000 1234", ContactsContract.CommonDataKinds.Phone.TYPE_WORK, null, false),
-                    ),
-                    emails = listOf(
-                        EmailAddress("alice@example.com", ContactsContract.CommonDataKinds.Email.TYPE_HOME, null, true),
-                    ),
-                    address = "42 Wallaby Way, Sydney",
-                    groups = listOf("Family"),
-                    accountLabels = listOf("Google"),
-                ),
-                contact(
-                    id = 2,
-                    name = "Zara Star",
-                    phone = "0400 777 888",
-                    starred = true,
-                ),
-                contact(
-                    id = 3,
-                    name = "No Details Contact",
-                    phone = "",
-                    email = "",
-                    note = "",
-                ).copy(accountLabels = emptyList()),
+                ContactFixtures.aliceWithDetails(),
+                ContactFixtures.zaraStarred(),
+                ContactFixtures.noDetailsContact(),
             ),
         )
-        composeRule.awaitText("Zara Star", substring = true)
+        home.awaitText("Zara Star", substring = true)
     }
 
     @Test
     fun homeOrdersFavouritesFirstAndDpadNavigatesToSecondRowDetail() {
         // Starred contact Zara Star sorts ahead of Alice Smith.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.awaitText("0400 777 888")
-        assertEquals(Screen.Detail(2L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        detail.awaitText("0400 777 888")
+        navigation.assertDetail(2L)
 
-        composeRule.pressBack()
-        composeRule.awaitText("Alice Smith", substring = true)
-        assertEquals(Screen.Home, navigator.current)
+        robot.pressBack()
+        home.awaitText("Alice Smith", substring = true)
+        navigation.assertHome()
 
         // Move Down to row 2 (Alice Smith) and open Detail with OK.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.awaitText("42 Wallaby Way, Sydney")
-        assertEquals(Screen.Detail(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        detail.awaitText("42 Wallaby Way, Sydney")
+        navigation.assertDetail(1L)
     }
 
     @Test
     fun detailShortcutsAndDpadDispatchDialEmailAndMapIntents() {
         // Row 2 on Home is Alice Smith (id = 1).
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
-        composeRule.awaitText("42 Wallaby Way, Sydney")
-        assertEquals(Screen.Detail(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_2)
+        detail.awaitText("42 Wallaby Way, Sydney")
+        navigation.assertDetail(1L)
 
-        val shadowActivity = Shadows.shadowOf(composeRule.activity)
 
         // Row 0 (primary phone) via OK -> ACTION_DIAL with primary phone.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        val primaryDial = shadowActivity.nextStartedActivity
-        assertNotNull("OK on primary phone must launch ACTION_DIAL", primaryDial)
-        assertEquals(Intent.ACTION_DIAL, primaryDial.action)
-        assertTrue(primaryDial.dataString.orEmpty().contains("0400"))
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        intents.assertDial("0400")
 
         // Shortcut 2 (work phone) -> ACTION_DIAL with secondary phone.
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
-        val workDial = shadowActivity.nextStartedActivity
-        assertNotNull("Shortcut 2 on work phone must launch ACTION_DIAL", workDial)
-        assertEquals(Intent.ACTION_DIAL, workDial.action)
-        assertTrue(workDial.dataString.orEmpty().contains("9000"))
+        robot.pressKey(KeyEvent.KEYCODE_2)
+        intents.assertDial("9000")
 
         // Shortcut 3 (email) -> ACTION_SENDTO mailto.
-        composeRule.pressKey(KeyEvent.KEYCODE_3)
-        val emailIntent = shadowActivity.nextStartedActivity
-        assertNotNull("Shortcut 3 on email must launch ACTION_SENDTO", emailIntent)
-        assertEquals(Intent.ACTION_SENDTO, emailIntent.action)
-        assertTrue(emailIntent.dataString.orEmpty().startsWith("mailto:"))
-        assertTrue(emailIntent.dataString.orEmpty().contains("alice"))
+        robot.pressKey(KeyEvent.KEYCODE_3)
+        intents.assertEmail("alice")
 
         // Shortcut 4 (address) -> ACTION_VIEW geo.
-        composeRule.pressKey(KeyEvent.KEYCODE_4)
-        val mapIntent = shadowActivity.nextStartedActivity
-        assertNotNull("Shortcut 4 on address must launch ACTION_VIEW", mapIntent)
-        assertEquals(Intent.ACTION_VIEW, mapIntent.action)
-        assertTrue(mapIntent.dataString.orEmpty().startsWith("geo:0,0?q="))
+        robot.pressKey(KeyEvent.KEYCODE_4)
+        intents.assertMap()
 
         // Shortcut 4 selected Address (index 3); one Down moves onto Note (index 4).
         // OK on the non-actionable Note row must be inert.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertNull("Non-actionable Note row must not launch an intent", shadowActivity.nextStartedActivity)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        intents.assertNothingStarted("Non-actionable Note row must not launch an intent")
     }
 
     @Test
     fun contactWithNoDetailsShowsEmptyStateAndCallKeyIsInert() {
         // Row 3 on Home is No Details Contact (id = 3).
-        composeRule.pressKey(KeyEvent.KEYCODE_3)
-        composeRule.awaitText("No phone number")
-        assertEquals(Screen.Detail(3L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_3)
+        detail.awaitText("No phone number")
+        navigation.assertDetail(3L)
 
-        composeRule.onNodeWithText("No phone number").assertIsDisplayed()
-        assertTrue(
-            composeRule.onAllNodesWithText("Dial").fetchSemanticsNodes().isEmpty(),
-        )
+        detail.assertTextDisplayed("No phone number")
+        assertFalse(detail.textExists("Dial"))
 
-        composeRule.pressKey(KeyEvent.KEYCODE_CALL)
-        assertNull(
-            "Call key on contact without phone must not launch an intent",
-            Shadows.shadowOf(composeRule.activity).nextStartedActivity,
+        robot.pressKey(KeyEvent.KEYCODE_CALL)
+        intents.assertNothingStarted(
+            "Call key on contact without phone must not launch an intent"
         )
     }
 
     @Test
     fun externalDeletionWhileViewingDetailShowsMissingStateAndBackReturnsHome() {
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
-        composeRule.awaitText("42 Wallaby Way, Sydney")
-        assertEquals(Screen.Detail(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_2)
+        detail.awaitText("42 Wallaby Way, Sydney")
+        navigation.assertDetail(1L)
 
         // Simulate external removal of the viewed contact.
         repository.seed(
             listOf(contact(id = 2, name = "Zara Star", phone = "0400 777 888", starred = true)),
         )
-        composeRule.awaitText("Contact not found")
+        detail.assertMissing()
 
         // Call and * are inert on Missing state.
-        composeRule.pressKey(KeyEvent.KEYCODE_CALL)
-        assertNull(Shadows.shadowOf(composeRule.activity).nextStartedActivity)
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        assertEquals(Screen.Detail(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_CALL)
+        intents.assertNothingStarted()
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        navigation.assertDetail(1L)
 
-        composeRule.pressBack()
-        composeRule.awaitText("Zara Star", substring = true)
-        assertEquals(Screen.Home, navigator.current)
+        robot.pressBack()
+        home.awaitText("Zara Star", substring = true)
+        navigation.assertHome()
     }
 
     @Test
     fun multiScreenBackStackDetailActionsEditUnwindsCleanly() {
         // Home -> Detail(1)
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
-        composeRule.awaitText("42 Wallaby Way, Sydney")
-        assertEquals(Screen.Detail(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_2)
+        detail.awaitText("42 Wallaby Way, Sydney")
+        navigation.assertDetail(1L)
 
         // Detail(1) -> Actions(1) via *
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
-        assertEquals(Screen.Actions(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Add to favourites")
+        navigation.assertActions(1L)
 
         // Actions(1) -> Edit(1) via shortcut 4 (Favorite, Call, Message, Edit)
-        composeRule.pressKey(KeyEvent.KEYCODE_4)
-        composeRule.awaitText("Edit contact")
-        assertEquals(Screen.Edit(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_4)
+        editor.awaitText("Edit contact")
+        navigation.assertEditor(1L)
 
         // Unwind: Edit(1) -> Actions(1) -> Detail(1) -> Home
-        composeRule.pressBack()
-        composeRule.awaitText("Add to favourites")
-        assertEquals(Screen.Actions(1L), navigator.current)
+        robot.pressBack()
+        actions.awaitText("Add to favourites")
+        navigation.assertActions(1L)
 
-        composeRule.pressBack()
-        composeRule.awaitText("42 Wallaby Way, Sydney")
-        assertEquals(Screen.Detail(1L), navigator.current)
+        robot.pressBack()
+        detail.awaitText("42 Wallaby Way, Sydney")
+        navigation.assertDetail(1L)
 
-        composeRule.pressBack()
-        composeRule.awaitText("Zara Star", substring = true)
-        assertEquals(Screen.Home, navigator.current)
+        robot.pressBack()
+        home.awaitText("Zara Star", substring = true)
+        navigation.assertHome()
     }
 }

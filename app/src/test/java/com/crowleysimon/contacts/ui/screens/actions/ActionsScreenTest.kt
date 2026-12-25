@@ -1,10 +1,8 @@
 package com.crowleysimon.contacts.ui.screens.actions
 
-import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import com.crowleysimon.contacts.testing.robots.ContactActionsRobot
+import com.crowleysimon.contacts.testing.robots.Hint
+import com.crowleysimon.contacts.testing.robots.ScreenTestHarness
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,7 +23,9 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class ActionsScreenTest {
     @get:Rule
-    val composeRule = createComposeRule()
+    val robot = ScreenTestHarness()
+
+    private val actions = ContactActionsRobot(robot)
 
     @Before
     fun grantWritePermission() {
@@ -34,7 +34,7 @@ class ActionsScreenTest {
 
     @Test
     fun `read-only contacts hide Edit and Delete`() {
-        composeRule.setContent {
+        actions.setContent {
             ContactsTheme {
                 ActionsScreen(
                     state = ContactUiState.Loaded(
@@ -48,14 +48,14 @@ class ActionsScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Add to favourites").assertExists()
-        composeRule.onNodeWithText("Edit").assertDoesNotExist()
-        composeRule.onNodeWithText("Delete").assertDoesNotExist()
+        actions.assertTextExists("Add to favourites")
+        actions.assertTextAbsent("Edit")
+        actions.assertTextAbsent("Delete")
     }
 
     @Test
     fun `account-backed read-only contact offers no Edit or Delete row`() {
-        composeRule.setContent {
+        actions.setContent {
             ContactsTheme {
                 ActionsScreen(
                     state = ContactUiState.Loaded(
@@ -69,15 +69,15 @@ class ActionsScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Add to favourites").assertExists()
-        composeRule.onNodeWithText("Edit").assertDoesNotExist()
-        composeRule.onNodeWithText("Delete").assertDoesNotExist()
+        actions.assertTextExists("Add to favourites")
+        actions.assertTextAbsent("Edit")
+        actions.assertTextAbsent("Delete")
     }
 
     @Test
     fun `delete asks for confirmation before running`() {
         var deleted: Long? = null
-        composeRule.setContent {
+        actions.setContent {
             ContactsTheme {
                 ActionsScreen(
                     state = ContactUiState.Loaded(contact(id = 9, name = "Alice", phone = "0400")),
@@ -89,18 +89,17 @@ class ActionsScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Delete").performClick()
-        composeRule.onNodeWithText("Delete contact?").assertExists()
-        composeRule.onNodeWithTag("confirm-action").performClick()
+        actions.clickText("Delete")
+        actions.deleteConfirmation().assertExists()
+        actions.deleteConfirmation().confirmWithTag()
 
-        composeRule.waitForIdle()
+        actions.waitForIdle()
         assertEquals(9L, deleted)
     }
 
     @Test
     fun `delete confirmation survives saved instance state restore`() {
-        val restorationTester = StateRestorationTester(composeRule)
-        restorationTester.setContent {
+        actions.setContent(preserveInstanceState = true) {
             ContactsTheme {
                 ActionsScreen(
                     state = ContactUiState.Loaded(contact(id = 9, name = "Alice", phone = "0400")),
@@ -111,20 +110,20 @@ class ActionsScreenTest {
                 )
             }
         }
-        composeRule.waitForIdle()
+        actions.waitForIdle()
 
-        composeRule.onNodeWithText("Delete").performClick()
-        composeRule.onNodeWithText("Delete contact?").assertExists()
+        actions.clickText("Delete")
+        actions.deleteConfirmation().assertExists()
 
-        restorationTester.emulateSavedInstanceStateRestore()
+        actions.restoreState()
 
-        composeRule.onNodeWithText("Delete contact?").assertExists()
+        actions.deleteConfirmation().assertExists()
     }
 
     @Test
     fun `favourite action toggles the current state`() {
         var fav: Pair<Long, Boolean>? = null
-        composeRule.setContent {
+        actions.setContent {
             ContactsTheme {
                 ActionsScreen(
                     state = ContactUiState.Loaded(
@@ -138,16 +137,16 @@ class ActionsScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Remove from favourites").performClick()
+        actions.clickText("Remove from favourites")
 
-        composeRule.waitForIdle()
+        actions.waitForIdle()
         assertEquals(3L to false, fav)
     }
 
     @Test
     fun `hint OK fires the selected row's action`() {
         var toggled: Pair<Long, Boolean>? = null
-        composeRule.setContent {
+        actions.setContent {
             ContactsTheme {
                 ActionsScreen(
                     state = ContactUiState.Loaded(
@@ -161,10 +160,10 @@ class ActionsScreenTest {
             }
         }
 
-        composeRule.waitForIdle()
+        actions.waitForIdle()
 
-        composeRule.onNodeWithTag("hint-OK").performClick()
-        composeRule.waitForIdle()
+        actions.hints.click(Hint.OK)
+        actions.waitForIdle()
 
         assertEquals(7L to true, toggled)
     }
@@ -178,7 +177,7 @@ class ActionsScreenTest {
         var deleted: Long? = null
         var edited: Long? = null
         val controller = AppController(Navigator())
-        composeRule.setContent {
+        actions.setContent {
             ContactsTheme {
                 ActionsScreen(
                     state = state,
@@ -192,21 +191,21 @@ class ActionsScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("contact-resolving").assertExists()
-        composeRule.onNodeWithText("Add to favourites").assertDoesNotExist()
-        composeRule.onNodeWithText("Delete").assertDoesNotExist()
-        composeRule.onNodeWithText("Edit").assertDoesNotExist()
-        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
-        composeRule.runOnIdle { controller.handleKey(HardwareKey.Call) }
+        actions.assertTagExists("contact-resolving")
+        actions.assertTextAbsent("Add to favourites")
+        actions.assertTextAbsent("Delete")
+        actions.assertTextAbsent("Edit")
+        actions.hints.assertAbsent(Hint.OK)
+        actions.runOnIdle { controller.handleKey(HardwareKey.Call) }
         assertEquals(null, favorite)
         assertEquals(null, deleted)
         assertEquals(null, edited)
 
-        composeRule.runOnIdle {
+        actions.runOnIdle {
             state = ContactUiState.Loaded(contact(id = 9, name = "Alice"))
         }
-        composeRule.onNodeWithText("Add to favourites").assertExists()
-        composeRule.runOnIdle { controller.handleKey(HardwareKey.Call) }
+        actions.assertTextExists("Add to favourites")
+        actions.runOnIdle { controller.handleKey(HardwareKey.Call) }
         assertEquals(9L to true, favorite)
         assertEquals(null, deleted)
         assertEquals(null, edited)
@@ -214,7 +213,7 @@ class ActionsScreenTest {
 
     @Test
     fun actionsHintBarOmitsBackHintAndKeepsOkAndCall() {
-        composeRule.setContent {
+        actions.setContent {
             ContactsTheme {
                 ActionsScreen(
                     state = ContactUiState.Loaded(
@@ -227,10 +226,9 @@ class ActionsScreenTest {
                 )
             }
         }
-        composeRule.waitForIdle()
+        actions.waitForIdle()
 
-        composeRule.onNodeWithTag("hint-Back").assertDoesNotExist()
-        composeRule.onNodeWithTag("hint-OK").assertExists()
-        composeRule.onNodeWithTag("hint-Call").assertExists()
+        actions.hints.assertAbsent(Hint.BACK)
+        actions.hints.assertVisible(Hint.OK, Hint.CALL)
     }
 }

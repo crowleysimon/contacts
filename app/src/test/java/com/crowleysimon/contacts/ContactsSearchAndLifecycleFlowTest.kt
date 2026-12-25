@@ -3,17 +3,13 @@ package com.crowleysimon.contacts
 import android.Manifest
 import android.app.Application
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTextInput
-import androidx.test.core.app.ApplicationProvider
+import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
+import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
+import com.crowleysimon.contacts.testing.robots.NavigatorRobot
 import com.crowleysimon.contacts.ui.FakeContactsRepository
 import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
-import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
@@ -21,10 +17,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @HiltAndroidTest
@@ -32,22 +26,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class ContactsSearchAndLifecycleFlowTest {
 
-    @get:Rule(order = 0)
-    val hiltRule = HiltAndroidRule(this)
+    @get:Rule
+    val contactsFlow = ContactsFlowHarness(
+        this,
+        Manifest.permission.READ_CONTACTS,
+        Manifest.permission.WRITE_CONTACTS,
+    )
 
-    @get:Rule(order = 1)
-    val grantPermissionsRule = object : ExternalResource() {
-        override fun before() {
-            val app = ApplicationProvider.getApplicationContext<Application>()
-            Shadows.shadowOf(app).grantPermissions(
-                Manifest.permission.READ_CONTACTS,
-                Manifest.permission.WRITE_CONTACTS,
-            )
-        }
-    }
-
-    @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    private val robot get() = contactsFlow.app
 
     @Inject
     lateinit var repository: FakeContactsRepository
@@ -55,89 +41,83 @@ class ContactsSearchAndLifecycleFlowTest {
     @Inject
     lateinit var navigator: Navigator
 
+    private val navigation get() = NavigatorRobot(navigator)
+
+    private val home get() = robot.home
+    private val search get() = robot.search
+    private val detail get() = robot.detail
+
     @Before
     fun setUp() {
-        hiltRule.inject()
+        contactsFlow.inject()
         repository.seed(
             listOf(
-                contact(id = 1, name = "Alice Smith", phone = "0400 111 222"),
-                contact(id = 2, name = "Zoe Parker", phone = "0499 888 777"),
+                ContactFixtures.alice(),
+                ContactFixtures.zoe(),
             ),
         )
-        composeRule.waitForIdle()
-    }
-
-    private fun press(keyCode: Int, repeatCount: Int = 0) {
-        composeRule.runOnUiThread {
-            composeRule.activity.dispatchKeyEvent(
-                KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, keyCode, repeatCount),
-            )
-            composeRule.activity.dispatchKeyEvent(
-                KeyEvent(0L, 0L, KeyEvent.ACTION_UP, keyCode, 0),
-            )
-        }
-        composeRule.waitForIdle()
+        robot.waitForIdle()
     }
 
     @Test
     fun poundOpensSearchFiltersAndOpensMatchingContactDetail() {
-        press(KeyEvent.KEYCODE_POUND)
-        assertEquals(Screen.Search, navigator.current)
+        home.openSearch()
+        navigation.assertSearch()
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("Zoe")
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Zoe Parker", substring = true).assertIsDisplayed()
+        search.enterQuery("Zoe")
+        robot.waitForIdle()
+        search.assertResultVisible("Zoe Parker", substring = true)
 
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals(Screen.Detail(2L), navigator.current)
-        composeRule.onNodeWithText("0499 888 777").assertIsDisplayed()
+        search.pressKeyPair(KeyEvent.KEYCODE_DPAD_DOWN)
+        search.openSelectedResult()
+        navigation.assertDetail(2L)
+        detail.assertPhone("0499 888 777")
     }
 
     @Test
     fun fullMultiWordNameMatchesInSearch() {
-        press(KeyEvent.KEYCODE_POUND)
-        assertEquals(Screen.Search, navigator.current)
+        home.openSearch()
+        navigation.assertSearch()
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("Alice Smith")
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("0400 111 222").assertIsDisplayed()
+        search.enterQuery("Alice Smith")
+        robot.waitForIdle()
+        search.assertResultVisible("0400 111 222")
     }
 
     @Test
     fun heldCallKeyDoesNotPushDuplicateEditScreens() {
-        press(KeyEvent.KEYCODE_CALL, repeatCount = 0)
-        press(KeyEvent.KEYCODE_CALL, repeatCount = 1)
-        press(KeyEvent.KEYCODE_CALL, repeatCount = 2)
-        assertEquals(Screen.Edit(null), navigator.current)
-        press(KeyEvent.KEYCODE_BACK)
-        assertEquals(Screen.Home, navigator.current)
+        robot.pressKeyPair(KeyEvent.KEYCODE_CALL, repeatCount = 0)
+        robot.pressKeyPair(KeyEvent.KEYCODE_CALL, repeatCount = 1)
+        robot.pressKeyPair(KeyEvent.KEYCODE_CALL, repeatCount = 2)
+        navigation.assertEditor()
+        robot.edit.pressKeyPair(KeyEvent.KEYCODE_BACK)
+        navigation.assertHome()
     }
 
     @Test
     fun searchQueryAndResultFocusSurviveActivityRecreation() {
-        press(KeyEvent.KEYCODE_POUND)
-        composeRule.onNode(hasSetTextAction()).performTextInput("Zoe")
-        composeRule.waitForIdle()
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        home.openSearch()
+        search.enterQuery("Zoe")
+        robot.waitForIdle()
+        search.pressKeyPair(KeyEvent.KEYCODE_DPAD_DOWN)
 
-        composeRule.activityRule.scenario.recreate()
-        composeRule.waitForIdle()
+        robot.recreateActivity()
+        robot.waitForIdle()
 
-        assertEquals(Screen.Search, navigator.current)
-        composeRule.onNodeWithText("Zoe Parker", substring = true).assertIsDisplayed()
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals(Screen.Detail(2L), navigator.current)
+        navigation.assertSearch()
+        search.assertResultVisible("Zoe Parker", substring = true)
+        search.openSelectedResult()
+        navigation.assertDetail(2L)
     }
 
     @Test
     fun activityRecreationPreservesDetailScreen() {
-        press(KeyEvent.KEYCODE_2)
-        assertEquals(Screen.Detail(2L), navigator.current)
+        home.openContactWithShortcut(2)
+        navigation.assertDetail(2L)
 
-        composeRule.activityRule.scenario.recreate()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Zoe Parker").assertIsDisplayed()
-        composeRule.onNodeWithText("0499 888 777").assertIsDisplayed()
+        robot.recreateActivity()
+        robot.waitForIdle()
+        detail.assertTextDisplayed("Zoe Parker")
+        detail.assertPhone("0499 888 777")
     }
 }

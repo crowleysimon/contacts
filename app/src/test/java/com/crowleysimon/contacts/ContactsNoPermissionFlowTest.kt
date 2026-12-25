@@ -4,20 +4,13 @@ import android.Manifest
 import android.app.Application
 import android.provider.Settings
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
+import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
+import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
+import com.crowleysimon.contacts.testing.robots.StartedIntentRobot
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.contacts.testing.awaitTag
-import com.crowleysimon.contacts.testing.awaitText
-import com.crowleysimon.contacts.testing.permissionsRule
-import com.crowleysimon.contacts.testing.pressBack
-import com.crowleysimon.contacts.testing.pressKey
 import com.crowleysimon.contacts.ui.FakeContactsRepository
 import com.crowleysimon.contacts.ui.contact
-import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
@@ -37,49 +30,43 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class ContactsNoPermissionFlowTest {
 
-    @get:Rule(order = 0)
-    val hiltRule = HiltAndroidRule(this)
+    @get:Rule
+    val contactsFlow = ContactsFlowHarness(this)
 
-    @get:Rule(order = 1)
-    val denyAllPermissionsRule = permissionsRule()
-
-    @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    private val robot get() = contactsFlow.app
 
     @Inject
     lateinit var repository: FakeContactsRepository
 
+    private val permission get() = robot.permission
+    private val home get() = robot.home
+    private val intents get() = StartedIntentRobot { robot.nextStartedActivity() }
+
     @Before
     fun setUp() {
-        hiltRule.inject()
+        contactsFlow.inject()
         repository.seed(
-            listOf(contact(id = 1, name = "Alice Smith", phone = "0400 111 222")),
+            listOf(ContactFixtures.alice()),
         )
-        composeRule.awaitTag("permission-screen")
+        permission.awaitTag("permission-screen")
     }
 
     @Test
     fun missingReadPermissionShowsPermissionScreenAndStarOpensAppSettings() {
-        composeRule.onNodeWithText("Contacts access").assertIsDisplayed()
+        permission.assertPermissionScreen()
         assertEquals(
             2,
-            composeRule.onAllNodesWithText("Grant access").fetchSemanticsNodes().size,
+            permission.textCount("Grant access"),
         )
-        composeRule.onNodeWithText("Open settings").assertIsDisplayed()
+        permission.assertTextDisplayed("Open settings")
 
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        val settingsIntent = Shadows.shadowOf(composeRule.activity).nextStartedActivity
-        assertNotNull("* on PermissionScreen must open app settings", settingsIntent)
-        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, settingsIntent.action)
-        assertEquals(
-            "package:${composeRule.activity.packageName}",
-            settingsIntent.dataString,
-        )
+        permission.pressKey(KeyEvent.KEYCODE_STAR)
+        intents.assertAppSettings(robot.activity.packageName)
     }
 
     @Test
     fun grantingPermissionBeforeResumeTransitionsFromPermissionScreenToHome() {
-        composeRule.onNodeWithText("Contacts access").assertIsDisplayed()
+        permission.assertPermissionScreen()
 
         val app = ApplicationProvider.getApplicationContext<Application>()
         Shadows.shadowOf(app).grantPermissions(
@@ -88,20 +75,20 @@ class ContactsNoPermissionFlowTest {
         )
 
         // Trigger ON_RESUME as happens when returning from Android Settings.
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        permission.moveActivityTo(Lifecycle.State.STARTED)
+        permission.moveActivityTo(Lifecycle.State.RESUMED)
 
-        composeRule.awaitText("Alice Smith", substring = true)
-        composeRule.onNodeWithText("1 contacts", substring = true).assertIsDisplayed()
+        home.awaitText("Alice Smith", substring = true)
+        home.assertTextDisplayed("1 contacts", substring = true)
     }
 
     @Test
     fun backOnPermissionScreenFinishesActivity() {
-        composeRule.onNodeWithText("Contacts access").assertIsDisplayed()
-        composeRule.pressBack()
+        permission.assertPermissionScreen()
+        permission.pressBack()
         assertTrue(
             "Back on PermissionScreen must finish MainActivity",
-            composeRule.activity.isFinishing,
+            robot.activity.isFinishing,
         )
     }
 }
