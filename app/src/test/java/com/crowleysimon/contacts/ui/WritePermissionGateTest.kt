@@ -6,12 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.DeviceConfigurationOverride
-import androidx.compose.ui.test.WindowSize
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import com.crowleysimon.contacts.testing.robots.EditContactRobot
+import com.crowleysimon.contacts.testing.robots.Hint
+import com.crowleysimon.contacts.testing.robots.HomeRobot
+import com.crowleysimon.contacts.testing.robots.RobotWindowSizeOverride
+import com.crowleysimon.contacts.testing.robots.ScreenTestHarness
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -34,7 +33,10 @@ import org.robolectric.Shadows.shadowOf
 @RunWith(RobolectricTestRunner::class)
 class WritePermissionGateTest {
     @get:Rule
-    val composeRule = createComposeRule()
+    val robot = ScreenTestHarness()
+
+    private val home = HomeRobot(robot)
+    private val editor = EditContactRobot(robot)
 
     @Before
     fun grantReadDenyWrite() {
@@ -47,10 +49,8 @@ class WritePermissionGateTest {
     fun writeDeniedKeepsListReadableButHidesNewAndSave() {
         val navigator = Navigator()
         val controller = AppController(navigator)
-        composeRule.setContent {
-            DeviceConfigurationOverride(
-                DeviceConfigurationOverride.WindowSize(DpSize(1024.dp, 768.dp)),
-            ) {
+        home.setContent {
+            RobotWindowSizeOverride(DpSize(1024.dp, 768.dp)) {
                 ContactsTheme {
                     Row(modifier = Modifier.fillMaxSize()) {
                         Box(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -91,17 +91,17 @@ class WritePermissionGateTest {
                 }
             }
         }
-        composeRule.waitForIdle()
+        home.waitForIdle()
 
         // READ_CONTACTS is still granted, so the address book stays readable.
-        composeRule.onNodeWithText("Alice", substring = true).assertIsDisplayed()
+        home.assertContactVisible("Alice", substring = true)
 
         // The missing WRITE_CONTACTS grant is surfaced instead of failing on save.
-        composeRule.onNodeWithTag("home-write-denied").assertExists()
-        composeRule.onNodeWithTag("edit-write-denied").assertExists()
+        home.assertTagExists("home-write-denied")
+        editor.assertTagExists("edit-write-denied")
 
         // Write affordances are not offered.
-        composeRule.onNodeWithTag("hint-Call").assertDoesNotExist()
-        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        home.hints.assertAbsent(Hint.CALL)
+        editor.hints.assertAbsent(Hint.OK)
     }
 }

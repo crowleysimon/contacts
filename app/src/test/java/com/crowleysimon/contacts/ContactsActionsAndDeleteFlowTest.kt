@@ -6,19 +6,12 @@ import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
+import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
+import com.crowleysimon.contacts.testing.robots.NavigatorRobot
+import com.crowleysimon.contacts.testing.robots.StartedIntentRobot
 import com.crowleysimon.contacts.data.toSavedJson
 import com.crowleysimon.contacts.data.ContactDraft
-import com.crowleysimon.contacts.testing.awaitText
-import com.crowleysimon.contacts.testing.awaitTextGone
-import com.crowleysimon.contacts.testing.permissionsRule
-import com.crowleysimon.contacts.testing.pressBack
-import com.crowleysimon.contacts.testing.pressKey
 import com.crowleysimon.contacts.ui.ContactsViewModel
 import com.crowleysimon.contacts.ui.MutationCompletion
 import com.crowleysimon.contacts.ui.FakeContactsRepository
@@ -28,7 +21,6 @@ import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
 import com.crowleysimon.contacts.ui.screens.actions.ActionsRoute
 import com.crowleysimon.contacts.ui.theme.ContactsTheme
-import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
@@ -36,6 +28,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -51,17 +44,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class ContactsActionsAndDeleteFlowTest {
 
-    @get:Rule(order = 0)
-    val hiltRule = HiltAndroidRule(this)
-
-    @get:Rule(order = 1)
-    val grantPermissionsRule = permissionsRule(
+    @get:Rule
+    val contactsFlow = ContactsFlowHarness(
+        this,
         Manifest.permission.READ_CONTACTS,
         Manifest.permission.WRITE_CONTACTS,
     )
 
-    @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    private val robot get() = contactsFlow.app
 
     @Inject
     lateinit var repository: FakeContactsRepository
@@ -69,214 +59,202 @@ class ContactsActionsAndDeleteFlowTest {
     @Inject
     lateinit var navigator: Navigator
 
+    private val navigation get() = NavigatorRobot(navigator)
+    private val intents get() = StartedIntentRobot { robot.nextStartedActivity() }
+
+    private val home get() = robot.home
+    private val detail get() = robot.detail
+    private val actions get() = robot.actions
+    private val editor get() = robot.edit
+
     @Before
     fun setUp() {
-        hiltRule.inject()
+        contactsFlow.inject()
         repository.seed(
             listOf(
-                contact(id = 1, name = "Alice Smith", phone = "0400 111 222"),
-                contact(id = 2, name = "Zara Parker", phone = "0400 555 666"),
-                contact(id = 3, name = "No Phone Person", phone = ""),
+                ContactFixtures.alice(),
+                ContactFixtures.zaraParker(),
+                ContactFixtures.noPhonePerson(),
             ),
         )
-        composeRule.awaitText("Alice Smith", substring = true)
+        home.awaitText("Alice Smith", substring = true)
     }
 
     @Test
     fun actionsCallAndMessageDispatchDialAndSmsIntentsViaKeypad() {
         // Open Actions for Alice Smith (row 0).
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
-        assertEquals(Screen.Actions(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Add to favourites")
+        navigation.assertActions(1L)
 
-        val shadowActivity = Shadows.shadowOf(composeRule.activity)
 
         // D-pad Down twice from row 0 to Message (index 2) and press hardware Call key -> chooses selected item.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressKey(KeyEvent.KEYCODE_CALL)
-        val callKeySms = shadowActivity.nextStartedActivity
-        assertNotNull("Hardware Call on selected Message row must launch ACTION_SENDTO", callKeySms)
-        assertEquals(Intent.ACTION_SENDTO, callKeySms.action)
-        assertTrue(callKeySms.dataString.orEmpty().startsWith("smsto:"))
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        robot.pressKey(KeyEvent.KEYCODE_CALL)
+        intents.assertSms()
 
         // Shortcut 2 -> Call (ACTION_DIAL)
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
-        val dialIntent = shadowActivity.nextStartedActivity
-        assertNotNull("Shortcut 2 on Actions must launch ACTION_DIAL", dialIntent)
-        assertEquals(Intent.ACTION_DIAL, dialIntent.action)
-        assertTrue(dialIntent.dataString.orEmpty().contains("0400"))
+        robot.pressKey(KeyEvent.KEYCODE_2)
+        intents.assertDial("0400")
 
         // Shortcut 3 -> Message (ACTION_SENDTO smsto:)
-        composeRule.pressKey(KeyEvent.KEYCODE_3)
-        val smsIntent = shadowActivity.nextStartedActivity
-        assertNotNull("Shortcut 3 on Actions must launch ACTION_SENDTO", smsIntent)
-        assertEquals(Intent.ACTION_SENDTO, smsIntent.action)
-        assertTrue(smsIntent.dataString.orEmpty().startsWith("smsto:"))
-        assertTrue(smsIntent.dataString.orEmpty().contains("0400"))
+        robot.pressKey(KeyEvent.KEYCODE_3)
+        intents.assertSms("0400")
     }
 
     @Test
     fun favouriteToggleRoundTripReordersHomeList() {
         // Row 2 is Zara Parker (index 2 after Alice, No Phone Person? Wait: alphabetical: Alice, No Phone Person, Zara).
         // Select Zara Parker (row index 2).
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Zara Parker", substring = true)
-        composeRule.awaitText("Add to favourites")
-        assertEquals(Screen.Actions(2L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        home.awaitText("Zara Parker", substring = true)
+        actions.awaitText("Add to favourites")
+        navigation.assertActions(2L)
 
         // Activate row 0 (Add to favourites) via OK -> pops to Home, Zara now sorts first.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.awaitText("3 contacts", substring = true)
-        assertEquals(Screen.Home, navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        home.awaitText("3 contacts", substring = true)
+        navigation.assertHome()
         assertEquals(2L to true, repository.lastFavorite)
 
         // Open row 1 (shortcut 1) -> must now be Zara Parker (id = 2).
-        composeRule.pressKey(KeyEvent.KEYCODE_1)
-        composeRule.awaitText("0400 555 666")
-        assertEquals(Screen.Detail(2L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_1)
+        detail.awaitText("0400 555 666")
+        navigation.assertDetail(2L)
 
         // Open Actions from Detail -> shows "Remove from favourites".
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Remove from favourites")
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.awaitText("0400 555 666")
-        assertEquals(Screen.Detail(2L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Remove from favourites")
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        detail.awaitText("0400 555 666")
+        navigation.assertDetail(2L)
         assertEquals(2L to false, repository.lastFavorite)
     }
 
     @Test
     fun backDuringFavoriteWriteStaysOnActionsUntilCompletion() {
-        composeRule.pressKey(KeyEvent.KEYCODE_1)
-        composeRule.awaitText("0400 111 222")
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
+        robot.pressKey(KeyEvent.KEYCODE_1)
+        detail.awaitText("0400 111 222")
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Add to favourites")
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         repository.favoriteGate = gate
 
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.pressBack()
-        composeRule.waitUntil { repository.lastFavorite == 1L to true }
-        assertEquals(Screen.Actions(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        actions.pressBack()
+        actions.waitUntil { repository.lastFavorite == 1L to true }
+        navigation.assertActions(1L)
         // An immediately repeated Back is still blocked until this route applies
         // Favorite, and cannot fall through to Home when completion arrives.
-        composeRule.pressBack()
-        assertEquals(Screen.Actions(1L), navigator.current)
+        actions.pressBack()
+        navigation.assertActions(1L)
 
         gate.complete(Unit)
-        composeRule.awaitText("0400 111 222")
-        assertEquals(Screen.Detail(1L), navigator.current)
+        detail.awaitText("0400 111 222")
+        navigation.assertDetail(1L)
         assertEquals(1L to true, repository.lastFavorite)
     }
 
     @Test
     fun deleteFromDetailActionsCancelKeepsContactAndConfirmPopsToRoot() {
         // Home -> Detail(1) -> Actions(1)
-        composeRule.pressKey(KeyEvent.KEYCODE_1)
-        composeRule.awaitText("0400 111 222")
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
-        assertEquals(Screen.Actions(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_1)
+        detail.awaitText("0400 111 222")
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Add to favourites")
+        navigation.assertActions(1L)
 
         // Shortcut 5 -> Delete -> ConfirmDialog
-        composeRule.pressKey(KeyEvent.KEYCODE_5)
-        composeRule.awaitText("Delete contact?")
-        composeRule.onNodeWithText("Delete contact").assertIsDisplayed()
-        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        robot.pressKey(KeyEvent.KEYCODE_5)
+        actions.deleteConfirmation().awaitVisible()
+        actions.assertTextDisplayed("Delete contact")
+        actions.assertTextDisplayed("Cancel")
 
         // Cancel dismisses dialog and leaves contact intact.
-        composeRule.onNodeWithText("Cancel").performClick()
-        composeRule.awaitTextGone("Delete contact?")
-        assertEquals(Screen.Actions(1L), navigator.current)
+        actions.deleteConfirmation().cancel()
+        actions.deleteConfirmation().awaitDismissed()
+        navigation.assertActions(1L)
         assertNull(repository.lastDeletedId)
 
         // Trigger Delete again and confirm -> popToRoot returns to Home (not Detail(1)).
-        composeRule.pressKey(KeyEvent.KEYCODE_5)
-        composeRule.awaitText("Delete contact?")
-        composeRule.onNodeWithText("Delete contact").performClick()
-        composeRule.awaitText("2 contacts", substring = true)
+        robot.pressKey(KeyEvent.KEYCODE_5)
+        actions.deleteConfirmation().awaitVisible()
+        actions.deleteConfirmation().confirmWithText("Delete contact")
+        home.awaitText("2 contacts", substring = true)
         assertEquals(1L, repository.lastDeletedId)
-        assertEquals(Screen.Home, navigator.current)
+        navigation.assertHome()
     }
 
     @Test
     fun unrelatedErrorAndNullCompletionsDoNotTrapBackOnActions() {
-        composeRule.pressKey(KeyEvent.KEYCODE_1)
-        composeRule.awaitText("0400 111 222")
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
-        lateinit var viewModel: ContactsViewModel
-        composeRule.activityRule.scenario.onActivity {
-            viewModel = androidx.lifecycle.ViewModelProvider(it)[ContactsViewModel::class.java]
-        }
+        robot.pressKey(KeyEvent.KEYCODE_1)
+        detail.awaitText("0400 111 222")
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Add to favourites")
+        val viewModel = robot.viewModel<ContactsViewModel>()
         viewModel.viewModelScope.launch {
             viewModel.contactState(2L).collect()
         }
-        composeRule.waitForIdle() // Resolve Zara, without selecting her on this Actions route.
+        actions.waitForIdle() // Resolve Zara, without selecting her on this Actions route.
         repository.failNextFavorite = true
         viewModel.setFavorite(2L, true) // This route still displays Alice.
-        composeRule.waitUntil { viewModel.mutationState.value.error }
-        assertEquals(Screen.Actions(1L), navigator.current)
-        composeRule.pressBack()
-        assertEquals(Screen.Detail(1L), navigator.current)
+        actions.waitUntil { viewModel.mutationState.value.error }
+        navigation.assertActions(1L)
+        actions.pressBack()
+        navigation.assertDetail(1L)
 
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Add to favourites")
         assertTrue(viewModel.mutationState.value.error)
         viewModel.clearMutation() // The null rest state is not a local write.
-        composeRule.pressBack()
-        assertEquals(Screen.Detail(1L), navigator.current)
+        actions.pressBack()
+        navigation.assertDetail(1L)
     }
 
     @Test
     fun unrelatedFavoriteWriteDoesNotTrapBackOnActions() {
-        composeRule.pressKey(KeyEvent.KEYCODE_1)
-        composeRule.awaitText("0400 111 222")
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
-        lateinit var viewModel: ContactsViewModel
-        composeRule.activityRule.scenario.onActivity {
-            viewModel = androidx.lifecycle.ViewModelProvider(it)[ContactsViewModel::class.java]
-        }
+        robot.pressKey(KeyEvent.KEYCODE_1)
+        detail.awaitText("0400 111 222")
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Add to favourites")
+        val viewModel = robot.viewModel<ContactsViewModel>()
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         repository.favoriteGate = gate
         viewModel.viewModelScope.launch {
             viewModel.contactState(2L).collect()
         }
-        composeRule.waitForIdle() // Resolve Zara, without selecting her on this Actions route.
+        actions.waitForIdle() // Resolve Zara, without selecting her on this Actions route.
         viewModel.setFavorite(2L, true) // Another route's pending mutation.
-        composeRule.waitUntil { viewModel.mutationState.value.inFlight }
+        actions.waitUntil { viewModel.mutationState.value.inFlight }
 
-        composeRule.pressBack()
-        assertEquals(Screen.Detail(1L), navigator.current)
+        actions.pressBack()
+        navigation.assertDetail(1L)
         gate.complete(Unit)
     }
 
     @Test
     fun unrelatedSavedResultDoesNotTrapBackOnActions() {
-        composeRule.pressKey(KeyEvent.KEYCODE_1)
-        composeRule.awaitText("0400 111 222")
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
-        lateinit var viewModel: ContactsViewModel
-        composeRule.activityRule.scenario.onActivity {
-            viewModel = androidx.lifecycle.ViewModelProvider(it)[ContactsViewModel::class.java]
-        }
+        robot.pressKey(KeyEvent.KEYCODE_1)
+        detail.awaitText("0400 111 222")
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Add to favourites")
+        val viewModel = robot.viewModel<ContactsViewModel>()
         viewModel.save(null, ContactDraft(name = "Saved elsewhere", operationId = "other-editor"))
-        composeRule.waitUntil { viewModel.mutationState.value.savedId != null }
-        assertEquals(Screen.Actions(1L), navigator.current)
+        actions.waitUntil { viewModel.mutationState.value.savedId != null }
+        navigation.assertActions(1L)
 
-        composeRule.pressBack()
-        assertEquals(Screen.Detail(1L), navigator.current)
+        actions.pressBack()
+        navigation.assertDetail(1L)
         assertEquals(MutationCompletion.Saved, viewModel.mutationState.value.completion)
     }
 
     @Test
     fun recreatedActionsSuppressWritesUntilThePendingLookupCompletes() {
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Add to favourites")
         val saved = contact(id = 1, name = "Alice Smith", phone = "0400 111 222").toSavedJson()
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         repository.contactGate = gate
@@ -286,7 +264,7 @@ class ContactsActionsAndDeleteFlowTest {
             repository,
             SavedStateHandle(mapOf("contacts.detail.1.legacy" to saved)),
         )
-        composeRule.activityRule.scenario.onActivity { activity ->
+        robot.onActivity { activity ->
             activity.setContent {
                 ContactsTheme {
                     ActionsRoute(
@@ -299,61 +277,57 @@ class ContactsActionsAndDeleteFlowTest {
                 }
             }
         }
-        composeRule.awaitText("Resolving contact. Writes are temporarily unavailable.")
-        composeRule.pressKey(KeyEvent.KEYCODE_1)
-        composeRule.pressKey(KeyEvent.KEYCODE_5)
-        composeRule.pressKey(KeyEvent.KEYCODE_CALL)
+        actions.awaitText("Resolving contact. Writes are temporarily unavailable.")
+        robot.pressKey(KeyEvent.KEYCODE_1)
+        robot.pressKey(KeyEvent.KEYCODE_5)
+        robot.pressKey(KeyEvent.KEYCODE_CALL)
         assertNull(repository.lastFavorite)
         assertNull(repository.lastDeletedId)
-        composeRule.onNodeWithText("Delete contact?").assertDoesNotExist()
-        assertEquals(Screen.Actions(1L), navigator.current)
+        actions.deleteConfirmation().assertAbsent()
+        navigation.assertActions(1L)
 
         gate.complete(Unit)
-        composeRule.awaitText("Add to favourites")
-        composeRule.onNodeWithText("Resolving contact. Writes are temporarily unavailable.")
-            .assertDoesNotExist()
+        actions.awaitText("Add to favourites")
+        actions.assertTextAbsent("Resolving contact. Writes are temporarily unavailable.")
     }
 
     @Test
     fun contactWithoutPhoneOmitsCallAndMessageInActions() {
         // Row index 1 is "No Phone Person" (id = 3).
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("No Phone Person", substring = true)
-        composeRule.awaitText("Add to favourites")
-        assertEquals(Screen.Actions(3L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("No Phone Person", substring = true)
+        actions.awaitText("Add to favourites")
+        navigation.assertActions(3L)
 
-        composeRule.onNodeWithText("Edit").assertIsDisplayed()
-        composeRule.onNodeWithText("Delete").assertIsDisplayed()
-        assertTrue(
-            composeRule.onAllNodesWithContentDescription(", Call", substring = true)
-                .fetchSemanticsNodes().isEmpty(),
-        )
-        assertTrue(composeRule.onAllNodesWithText("Message").fetchSemanticsNodes().isEmpty())
+        actions.assertTextDisplayed("Edit")
+        actions.assertTextDisplayed("Delete")
+        assertFalse(actions.contentDescriptionExists(", Call", substring = true))
+        assertFalse(actions.textExists("Message"))
 
         // Shortcut 2 goes straight to Edit (skipping omitted Call and Message).
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
-        composeRule.awaitText("Edit contact")
-        assertEquals(Screen.Edit(3L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_2)
+        editor.awaitText("Edit contact")
+        navigation.assertEditor(3L)
     }
 
     @Test
     fun favoriteAndDeleteFailuresShowErrorAndStayOnActions() {
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
-        assertEquals(Screen.Actions(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        actions.awaitText("Add to favourites")
+        navigation.assertActions(1L)
 
         repository.failNextFavorite = true
-        composeRule.pressKey(KeyEvent.KEYCODE_1)
-        composeRule.awaitText("Could not change the contact")
-        assertEquals(Screen.Actions(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_1)
+        actions.awaitText("Could not change the contact")
+        navigation.assertActions(1L)
 
         repository.failNextDelete = true
-        composeRule.pressKey(KeyEvent.KEYCODE_5)
-        composeRule.awaitText("Delete contact?")
-        composeRule.onNodeWithText("Delete contact").performClick()
-        composeRule.awaitTextGone("Delete contact?")
-        composeRule.onNodeWithText("Could not change the contact").assertIsDisplayed()
-        assertEquals(Screen.Actions(1L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_5)
+        actions.deleteConfirmation().awaitVisible()
+        actions.deleteConfirmation().confirmWithText("Delete contact")
+        actions.deleteConfirmation().awaitDismissed()
+        actions.assertTextDisplayed("Could not change the contact")
+        navigation.assertActions(1L)
     }
 }
