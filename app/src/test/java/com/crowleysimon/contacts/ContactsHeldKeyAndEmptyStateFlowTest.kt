@@ -93,6 +93,7 @@ class ContactsHeldKeyAndEmptyStateFlowTest {
     fun heldCallOnDetailLaunchesOnlySingleDialIntent() {
         home.pressKey(KeyEvent.KEYCODE_1)
         detail.awaitText("0400 111 222")
+        navigation.assertDetail(1L)
         detail.holdKey(KeyEvent.KEYCODE_CALL, repeats = 3)
 
         intents.assertDial()
