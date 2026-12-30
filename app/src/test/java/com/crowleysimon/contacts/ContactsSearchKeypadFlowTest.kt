@@ -1,14 +1,11 @@
 package com.crowleysimon.contacts
 
 import android.Manifest
-import android.content.Intent
 import android.view.KeyEvent
+import androidx.compose.ui.test.onAllNodesWithText
 import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
 import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
-import com.crowleysimon.contacts.testing.robots.NavigatorRobot
-import com.crowleysimon.contacts.testing.robots.StartedIntentRobot
 import com.crowleysimon.contacts.ui.FakeContactsRepository
-import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -16,8 +13,6 @@ import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -45,13 +40,11 @@ class ContactsSearchKeypadFlowTest {
     @Inject
     lateinit var navigator: Navigator
 
-    private val navigation get() = NavigatorRobot(navigator)
-    private val intents get() = StartedIntentRobot { robot.nextStartedActivity() }
-
     private val home get() = robot.home
     private val detail get() = robot.detail
     private val actions get() = robot.actions
     private val search get() = robot.search
+    private val intents get() = robot.intents
 
     @Before
     fun setUp() {
@@ -63,111 +56,119 @@ class ContactsSearchKeypadFlowTest {
                 ContactFixtures.zoe(id = 3),
             ),
         )
-        home.awaitText("Alice Smith", substring = true)
+        home.awaitContact("Alice Smith")
     }
 
     @Test
     fun t9HardwareDigitsMatchNameAndPhoneNumber() {
-        home.openSearchUsingKeypad()
-        search.awaitText("Name or number")
-        navigation.assertSearch()
+        home.openSearch()
+        search.awaitReady()
+        assertEquals(Screen.Search, navigator.current)
 
         // T9 digits "254" match "Ali" (Alice Smith) and not Zoe Parker.
-        search.enterHardwareDigits("254")
-        search.awaitText("Alice Smith", substring = true)
-        assertFalse(search.textExists("Zoe Parker", substring = true))
+        search.enterKeypadDigits("254")
+        search.awaitResult("Alice Smith")
+        assertFalse(
+            robot.composeRule.onAllNodesWithText("Zoe Parker", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
 
         // Erase "254" with Back (one character per press), then search by phone digits "888".
-        repeat(3) { search.pressKey(KeyEvent.KEYCODE_BACK) }
-        search.awaitTextGone("Alice Smith", substring = true)
-        navigation.assertSearch()
+        repeat(3) { robot.pressKey(KeyEvent.KEYCODE_BACK) }
+        search.awaitResultGone("Alice Smith")
+        assertEquals(Screen.Search, navigator.current)
 
-        search.enterHardwareDigits("888")
-        search.awaitText("Zoe Parker", substring = true)
-        assertFalse(search.textExists("Alice Smith", substring = true))
+        search.enterKeypadDigits("888")
+        search.awaitResult("Zoe Parker")
+        assertFalse(
+            robot.composeRule.onAllNodesWithText("Alice Smith", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
     }
 
     @Test
     fun backErasesQueryOneCharAtATimeThenClosesSearchWhenEmpty() {
-        home.openSearchUsingKeypad()
-        search.awaitText("Name or number")
-        navigation.assertSearch()
+        home.openSearch()
+        search.awaitReady()
+        assertEquals(Screen.Search, navigator.current)
 
-        search.enterHardwareDigits("59")
-        search.awaitText("No contacts match")
+        search.enterKeypadDigits("59")
+        search.awaitNoMatches()
 
         // Two Back presses erase "59" while staying on Search.
-        search.pressKey(KeyEvent.KEYCODE_BACK)
-        navigation.assertSearch()
-        search.pressKey(KeyEvent.KEYCODE_BACK)
-        search.awaitTextGone("No contacts match")
-        navigation.assertSearch()
+        robot.pressKey(KeyEvent.KEYCODE_BACK)
+        assertEquals(Screen.Search, navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_BACK)
+        search.awaitNoMatchesGone()
+        assertEquals(Screen.Search, navigator.current)
 
         // Back on empty search field closes Search and returns to Home.
-        search.pressBack()
-        home.awaitText("3 contacts", substring = true)
-        navigation.assertHome()
+        robot.pressBack()
+        home.awaitContactCount(3)
+        assertEquals(Screen.Home, navigator.current)
     }
 
     @Test
     fun dpadTransitionsBetweenFieldAndResultsAndBackFromResultsReturnsToField() {
-        home.openSearchUsingKeypad()
-        search.awaitText("Name or number")
+        home.openSearch()
+        search.awaitReady()
 
         // T9 "25" matches both Alan Turing and Alice Smith.
-        search.enterHardwareDigits("25")
-        search.awaitText("Alan Turing", substring = true)
-        search.awaitText("Alice Smith", substring = true)
+        search.enterKeypadDigits("25")
+        search.awaitResult("Alan Turing")
+        search.awaitResult("Alice Smith")
 
         // Down moves focus to results; HintBar updates to show "Field" back hint.
-        search.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        search.awaitText("Field")
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        search.awaitFocusOnResults()
 
         // Back while results are focused returns focus to the field without closing Search.
-        search.pressBack()
-        search.awaitText("Erase")
-        navigation.assertSearch()
+        robot.pressBack()
+        search.awaitFocusOnField()
+        assertEquals(Screen.Search, navigator.current)
 
         // Down back to results, then Up at row 0 also returns focus to the field.
-        search.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        search.awaitText("Field")
-        search.pressKey(KeyEvent.KEYCODE_DPAD_UP)
-        search.awaitText("Erase")
-        navigation.assertSearch()
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        search.awaitFocusOnResults()
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_UP)
+        search.awaitFocusOnField()
+        assertEquals(Screen.Search, navigator.current)
     }
 
     @Test
     fun resultsFocusEnablesCallDialStarActionsAndNumberShortcuts() {
-        home.openSearchUsingKeypad()
-        search.awaitText("Name or number")
+        home.openSearch()
+        search.awaitReady()
 
         // T9 "25" matches Alan Turing (row 1, id = 2) and Alice Smith (row 2, id = 1).
-        search.enterHardwareDigits("25")
-        search.awaitText("Alan Turing", substring = true)
-        search.awaitText("Alice Smith", substring = true)
+        search.enterKeypadDigits("25")
+        search.awaitResult("Alan Turing")
+        search.awaitResult("Alice Smith")
 
         // Move focus to results.
-        search.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        search.awaitText("Field")
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        search.awaitFocusOnResults()
 
         // Hardware Call dials the selected result (Alan Turing).
-        search.pressKey(KeyEvent.KEYCODE_CALL)
+        robot.pressKey(KeyEvent.KEYCODE_CALL)
         intents.assertDial("333")
 
         // Hardware * opens Actions for Alan Turing (id = 2).
         search.openActions()
-        actions.awaitText("Add to favourites")
-        navigation.assertActions(2L)
+        actions.awaitFavoriteAction()
+        assertEquals(Screen.Actions(2L), navigator.current)
 
         // Back returns to Search with results still shown and focused.
-        search.pressBack()
-        search.awaitText("Alice Smith", substring = true)
-        navigation.assertSearch()
+        robot.pressBack()
+        search.awaitResult("Alice Smith")
+        assertEquals(Screen.Search, navigator.current)
 
         // Number shortcut 2 opens the second matching result (Alice Smith, id = 1).
         search.openResultWithShortcut(2)
-        detail.awaitText("0400 111 222")
-        navigation.assertDetail(1L)
-        detail.assertTextDisplayed("Alice Smith")
+        detail.awaitPhone("0400 111 222")
+        assertEquals(Screen.Detail(1L), navigator.current)
+        detail.assertName("Alice Smith")
     }
 }

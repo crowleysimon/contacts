@@ -3,11 +3,13 @@ package com.crowleysimon.contacts.ui.screens.detail
 import android.app.Application
 import android.content.Intent
 import androidx.compose.ui.input.key.Key
-import com.crowleysimon.contacts.testing.robots.ContactDetailRobot
-import com.crowleysimon.contacts.testing.robots.Hint
-import com.crowleysimon.contacts.testing.robots.NavigatorRobot
-import com.crowleysimon.contacts.testing.robots.StartedIntentRobot
-import com.crowleysimon.contacts.testing.robots.ScreenTestHarness
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.contacts.data.EmailAddress
 import com.crowleysimon.contacts.data.PhoneNumber
@@ -30,12 +32,9 @@ import org.robolectric.Shadows.shadowOf
 @RunWith(RobolectricTestRunner::class)
 class DetailScreenTest {
     @get:Rule
-    val robot = ScreenTestHarness()
-
-    private val detail = ContactDetailRobot(robot)
+    val composeRule = createComposeRule()
 
     private val navigator = Navigator()
-    private val navigation = NavigatorRobot(navigator)
     private val controller = AppController(navigator)
 
     private fun setScreen(readOnly: Boolean = false) {
@@ -47,7 +46,7 @@ class DetailScreenTest {
             note = "Call after lunch",
             readOnly = readOnly,
         )
-        detail.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 DetailScreen(
                     state = ContactUiState.Loaded(contact),
@@ -59,32 +58,32 @@ class DetailScreenTest {
                 )
             }
         }
-        detail.waitForIdle()
+        composeRule.waitForIdle()
     }
 
     @Test
     fun `detail shows the phone, email and note`() {
         setScreen()
 
-        detail.assertTextDisplayed("Alice Smith")
-        detail.assertTextDisplayed("0400 111 222")
-        detail.assertTextDisplayed("alice@example.com")
-        detail.assertTextDisplayed("Call after lunch")
-        detail.assertTextDisplayed("Mobile")
+        composeRule.onNodeWithText("Alice Smith").assertIsDisplayed()
+        composeRule.onNodeWithText("0400 111 222").assertIsDisplayed()
+        composeRule.onNodeWithText("alice@example.com").assertIsDisplayed()
+        composeRule.onNodeWithText("Call after lunch").assertIsDisplayed()
+        composeRule.onNodeWithText("Mobile").assertIsDisplayed()
     }
 
     @Test
     fun `star opens the actions screen`() {
         setScreen()
 
-        detail.runOnIdle { controller.handleKey(HardwareKey.Star) }
+        composeRule.runOnIdle { controller.handleKey(HardwareKey.Star) }
 
-        navigation.assertActions(5)
+        assertEquals(Screen.Actions(5), navigator.current)
     }
 
     @Test
     fun `star stays inert for a display-only restored contact`() {
-        detail.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 DetailScreen(
                     state = ContactUiState.Loaded(
@@ -100,23 +99,23 @@ class DetailScreenTest {
             }
         }
 
-        detail.assertTagExists("contact-resolving")
-        detail.hints.assertAbsent(Hint.STAR)
-        detail.runOnIdle { controller.handleKey(HardwareKey.Star) }
-        navigation.assertHome()
+        composeRule.onNodeWithTag("contact-resolving").assertExists()
+        composeRule.onNodeWithTag("hint-*").assertDoesNotExist()
+        composeRule.runOnIdle { controller.handleKey(HardwareKey.Star) }
+        assertEquals(Screen.Home, navigator.current)
     }
 
     @Test
     fun `read-only contacts say so and still show the data`() {
         setScreen(readOnly = true)
 
-        detail.assertTextDisplayed("Read-only account", substring = true)
-        detail.assertTextDisplayed("0400 111 222")
+        composeRule.onNodeWithText("Read-only account", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("0400 111 222").assertIsDisplayed()
     }
 
     @Test
     fun `missing contact shows the honest empty state`() {
-        detail.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 DetailScreen(
                     state = ContactUiState.Missing,
@@ -125,7 +124,7 @@ class DetailScreenTest {
             }
         }
 
-        detail.assertTextDisplayed("Contact not found")
+        composeRule.onNodeWithText("Contact not found").assertIsDisplayed()
     }
 
     @Test
@@ -140,7 +139,7 @@ class DetailScreenTest {
                 EmailAddress("same@example.com", android.provider.ContactsContract.CommonDataKinds.Email.TYPE_WORK, null, false),
             ),
         )
-        detail.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 DetailScreen(
                     state = ContactUiState.Loaded(dupContact),
@@ -149,14 +148,13 @@ class DetailScreenTest {
                 )
             }
         }
-        detail.waitForIdle()
-        detail.assertTextDisplayed("Multi Account")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Multi Account").assertIsDisplayed()
     }
 
     @Test
     fun dpadNavigatesToReadOnlyNoteRowWithoutStartingIntent() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val intents = StartedIntentRobot { shadowOf(app).nextStartedActivity }
         val testContact = contact(
             id = 5,
             name = "Alice Smith",
@@ -164,7 +162,7 @@ class DetailScreenTest {
             email = "alice@example.com",
             note = "Call after lunch",
         ).copy(accountLabels = emptyList())
-        detail.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 DetailScreen(
                     state = ContactUiState.Loaded(testContact),
@@ -176,35 +174,39 @@ class DetailScreenTest {
                 )
             }
         }
-        detail.waitForIdle()
+        composeRule.waitForIdle()
 
-        detail.pressKeyOnRoot(Key.DirectionDown)
-        detail.waitForIdle()
-        detail.pressKeyOnRoot(Key.DirectionDown)
-        detail.waitForIdle()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
 
-        detail.pressKeyOnRoot(Key.DirectionCenter)
-        detail.waitForIdle()
-        intents.assertNothingStarted()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        composeRule.waitForIdle()
+        assertNull(shadowOf(app).nextStartedActivity)
 
-        detail.pressKeyOnRoot(Key.DirectionDown)
-        detail.waitForIdle()
-        detail.pressKeyOnRoot(Key.DirectionCenter)
-        detail.waitForIdle()
-        intents.assertDial()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.waitForIdle()
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        composeRule.waitForIdle()
+        val dialIntent = shadowOf(app).nextStartedActivity
+        assertNotNull(dialIntent)
+        assertEquals(Intent.ACTION_DIAL, dialIntent.action)
     }
 
     @Test
     fun detailHintBarOmitsOkAndBackHintsOnLoaded() {
         setScreen()
 
-        detail.hints.assertAbsent(Hint.OK, Hint.BACK)
-        detail.hints.assertVisible(Hint.CALL, Hint.STAR)
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-Back").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-Call").assertExists()
+        composeRule.onNodeWithTag("hint-*").assertExists()
     }
 
     @Test
     fun detailHintBarOmitsBackHintOnMissing() {
-        detail.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 DetailScreen(
                     state = ContactUiState.Missing,
@@ -212,15 +214,15 @@ class DetailScreenTest {
                 )
             }
         }
-        detail.waitForIdle()
+        composeRule.waitForIdle()
 
-        detail.hints.assertAbsent(Hint.BACK)
+        composeRule.onNodeWithTag("hint-Back").assertDoesNotExist()
     }
 
     @Test
     fun detailHintBarOmitsBackHintOnLoading() {
-        detail.setClockAutoAdvance(false)
-        detail.setContent {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
             ContactsTheme {
                 DetailScreen(
                     state = ContactUiState.Loading,
@@ -228,26 +230,27 @@ class DetailScreenTest {
                 )
             }
         }
-        detail.advanceFrame()
+        composeRule.mainClock.advanceTimeByFrame()
 
-        detail.assertTagExists("detail-loading")
-        detail.hints.assertAbsent(Hint.BACK)
+        composeRule.onNodeWithTag("detail-loading").assertExists()
+        composeRule.onNodeWithTag("hint-Back").assertDoesNotExist()
     }
 
     @Test
     fun numberShortcutActivatesEmailAndOmitsNote() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val intents = StartedIntentRobot { shadowOf(app).nextStartedActivity }
         setScreen()
 
-        detail.assertTextDisplayed("1 Mobile")
-        detail.assertTextDisplayed("2 Email")
-        detail.assertTextAbsent("3 Note")
-        detail.assertTextAbsent("3")
+        composeRule.onNodeWithText("1 Mobile").assertIsDisplayed()
+        composeRule.onNodeWithText("2 Email").assertIsDisplayed()
+        composeRule.onNodeWithText("3 Note").assertDoesNotExist()
+        composeRule.onNodeWithText("3").assertDoesNotExist()
 
-        detail.pressKeyOnRoot(Key.Two)
-        detail.waitForIdle()
+        composeRule.onRoot().performKeyInput { pressKey(Key.Two) }
+        composeRule.waitForIdle()
 
-        intents.assertAction(Intent.ACTION_SENDTO)
+        val emailIntent = shadowOf(app).nextStartedActivity
+        assertNotNull(emailIntent)
+        assertEquals(Intent.ACTION_SENDTO, emailIntent.action)
     }
 }

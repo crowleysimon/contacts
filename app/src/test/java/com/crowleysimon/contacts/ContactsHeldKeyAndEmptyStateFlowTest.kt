@@ -1,22 +1,16 @@
 package com.crowleysimon.contacts
 
 import android.Manifest
-import android.content.Intent
 import android.view.KeyEvent
 import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
 import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
-import com.crowleysimon.contacts.testing.robots.NavigatorRobot
-import com.crowleysimon.contacts.testing.robots.StartedIntentRobot
 import com.crowleysimon.contacts.ui.FakeContactsRepository
-import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -44,14 +38,12 @@ class ContactsHeldKeyAndEmptyStateFlowTest {
     @Inject
     lateinit var navigator: Navigator
 
-    private val navigation get() = NavigatorRobot(navigator)
-    private val intents get() = StartedIntentRobot { robot.nextStartedActivity() }
-
     private val home get() = robot.home
     private val detail get() = robot.detail
     private val actions get() = robot.actions
     private val edit get() = robot.edit
     private val search get() = robot.search
+    private val intents get() = robot.intents
 
     @Before
     fun setUp() {
@@ -59,42 +51,42 @@ class ContactsHeldKeyAndEmptyStateFlowTest {
         repository.seed(
             listOf(ContactFixtures.alice()),
         )
-        home.awaitText("Alice Smith", substring = true)
+        home.awaitContact("Alice Smith")
     }
 
     @Test
     fun heldHardwareShortcutsPushOnlySingleDestination() {
         // Held Call stream (DOWN 0..3, UP) -> single Edit screen.
-        home.holdKey(KeyEvent.KEYCODE_CALL, repeats = 3)
-        edit.awaitText("New contact")
-        navigation.assertEditor()
+        robot.holdKey(KeyEvent.KEYCODE_CALL, repeats = 3)
+        edit.awaitNewContact()
+        assertEquals(Screen.Edit(null), navigator.current)
         robot.pressBack()
-        home.awaitText("Alice Smith", substring = true)
-        navigation.assertHome()
+        home.awaitContact("Alice Smith")
+        assertEquals(Screen.Home, navigator.current)
 
         // Held * stream -> single Actions screen.
-        home.holdKey(KeyEvent.KEYCODE_STAR, repeats = 3)
-        actions.awaitText("Add to favourites")
-        navigation.assertActions(1L)
+        robot.holdKey(KeyEvent.KEYCODE_STAR, repeats = 3)
+        actions.awaitFavoriteAction()
+        assertEquals(Screen.Actions(1L), navigator.current)
         robot.pressBack()
-        home.awaitText("Alice Smith", substring = true)
-        navigation.assertHome()
+        home.awaitContact("Alice Smith")
+        assertEquals(Screen.Home, navigator.current)
 
         // Held # stream -> single Search screen.
-        home.holdKey(KeyEvent.KEYCODE_POUND, repeats = 3)
-        search.awaitText("Name or number")
-        navigation.assertSearch()
+        robot.holdKey(KeyEvent.KEYCODE_POUND, repeats = 3)
+        search.awaitReady()
+        assertEquals(Screen.Search, navigator.current)
         robot.pressBack()
-        home.awaitText("Alice Smith", substring = true)
-        navigation.assertHome()
+        home.awaitContact("Alice Smith")
+        assertEquals(Screen.Home, navigator.current)
     }
 
     @Test
     fun heldCallOnDetailLaunchesOnlySingleDialIntent() {
-        home.pressKey(KeyEvent.KEYCODE_1)
-        detail.awaitText("0400 111 222")
-        navigation.assertDetail(1L)
-        detail.holdKey(KeyEvent.KEYCODE_CALL, repeats = 3)
+        robot.pressKey(KeyEvent.KEYCODE_1)
+        detail.awaitPhone("0400 111 222")
+        assertEquals(Screen.Detail(1L), navigator.current)
+        robot.holdKey(KeyEvent.KEYCODE_CALL, repeats = 3)
 
         intents.assertDial()
         intents.assertNothingStarted("Held Call repeats must not launch duplicate dial intents")
@@ -102,34 +94,33 @@ class ContactsHeldKeyAndEmptyStateFlowTest {
 
     @Test
     fun heldDigitInSearchFieldInsertsOnlyOneDigit() {
-        home.pressKey(KeyEvent.KEYCODE_POUND)
-        search.awaitText("Name or number")
+        robot.pressKey(KeyEvent.KEYCODE_POUND)
+        search.awaitReady()
 
-        search.holdKey(KeyEvent.KEYCODE_2, repeats = 3)
-        search.assertTagText("search-field", "2")
-search.awaitText("Alice Smith", substring = true)
+        robot.holdKey(KeyEvent.KEYCODE_2, repeats = 3)
+        search.assertQuery("2")
+        search.awaitResult("Alice Smith")
     }
 
     @Test
     fun emptyContactsListHidesActionsAndStillAllowsNewAndSearch() {
         repository.seed(emptyList())
-        home.awaitText("No contacts yet")
-        home.assertTextDisplayed("Press Call to add one, or # to search")
+        home.awaitEmpty()
 
         // * is inert when there are no contacts.
-        home.pressKey(KeyEvent.KEYCODE_STAR)
-        navigation.assertHome()
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        assertEquals(Screen.Home, navigator.current)
 
         // Call still opens New contact.
-        home.pressKey(KeyEvent.KEYCODE_CALL)
-        edit.awaitText("New contact")
-        navigation.assertEditor()
+        robot.pressKey(KeyEvent.KEYCODE_CALL)
+        edit.awaitNewContact()
+        assertEquals(Screen.Edit(null), navigator.current)
         robot.pressBack()
-        home.awaitText("No contacts yet")
+        home.awaitEmpty()
 
         // # still opens Search.
-        home.pressKey(KeyEvent.KEYCODE_POUND)
-        search.awaitText("Name or number")
-        navigation.assertSearch()
+        robot.pressKey(KeyEvent.KEYCODE_POUND)
+        search.awaitReady()
+        assertEquals(Screen.Search, navigator.current)
     }
 }

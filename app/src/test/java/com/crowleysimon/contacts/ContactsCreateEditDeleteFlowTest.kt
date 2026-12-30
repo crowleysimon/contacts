@@ -1,13 +1,14 @@
 package com.crowleysimon.contacts
 
 import android.Manifest
-import android.app.Application
 import android.view.KeyEvent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
 import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
-import com.crowleysimon.contacts.testing.robots.NavigatorRobot
 import com.crowleysimon.contacts.ui.FakeContactsRepository
-import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -42,12 +43,8 @@ class ContactsCreateEditDeleteFlowTest {
     @Inject
     lateinit var navigator: Navigator
 
-    private val navigation get() = NavigatorRobot(navigator)
-
     private val home get() = robot.home
-    private val detail get() = robot.detail
     private val actions get() = robot.actions
-    private val editor get() = robot.edit
 
     @Before
     fun setUp() {
@@ -64,56 +61,67 @@ class ContactsCreateEditDeleteFlowTest {
     @Test
     fun callOnHomeCreatesNewContactAndValidationClearsOnceTyped() {
         val editor = home.newContact()
-        navigation.assertEditor()
+        assertEquals(Screen.Edit(null), navigator.current)
 
         // Attempt empty save -> validation error appears.
-        editor.clickText("Save")
-        robot.waitForIdle()
-        editor.assertTextDisplayed("Enter a name or a phone number", substring = true)
+        editor.tapSave()
+        robot.composeRule.onNodeWithText("Enter a name or a phone number", substring = true)
+            .assertIsDisplayed()
 
         // Typing a name clears the validation error and enables saving.
-        editor.enterText("Clara Oswald", fieldIndex = 0)
+        editor.enterName("Clara Oswald")
         robot.waitForIdle()
-        assertFalse(editor.textExists("Enter a name or a phone number", substring = true))
+        assertFalse(
+            robot.composeRule.onAllNodesWithText("Enter a name or a phone number", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
 
-        editor.clickText("Save")
-        robot.waitForIdle()
+        editor.tapSave()
         assertEquals("Clara Oswald", repository.lastDraft?.name)
     }
 
     @Test
     fun actionsMenuFavoriteToggleAndDeleteConfirmFlow() {
         // Open Actions from Home via * on Alice Smith.
-        home.openActionsWithKeyPair()
-        navigation.assertActions(1L)
+        home.openActions()
+        assertEquals(Screen.Actions(1L), navigator.current)
 
         // Shortcut 1 toggles favorite.
-        actions.pressKeyPair(KeyEvent.KEYCODE_1)
+        robot.pressKey(KeyEvent.KEYCODE_1)
         assertEquals(1L to true, repository.lastFavorite)
 
         // Reopen Actions if popped, then delete via shortcut 5 -> ConfirmDialog.
         if (navigator.current != Screen.Actions(1L)) {
-            home.openActionsWithKeyPair()
+            home.openActions()
         }
-        actions.clickText("Delete", substring = true)
+        robot.composeRule.onNodeWithText("Delete", substring = true).performClick()
         robot.waitForIdle()
-        actions.deleteConfirmation().assertActionDisplayed("Cancel")
+        actions.deleteConfirmation().assertCancelDisplayed()
 
         // Confirm delete removes contact and returns to Home.
-        actions.deleteConfirmation().confirmWithText("Delete contact")
+        actions.deleteConfirmation().confirm()
         robot.waitForIdle()
         assertEquals(1L, repository.lastDeletedId)
-        navigation.assertHome()
+        assertEquals(Screen.Home, navigator.current)
     }
 
     @Test
     fun readOnlyContactHidesEditAndDeleteInActions() {
-        val detail = home.openContactWithShortcut(2)
-        navigation.assertDetail(2L)
-        detail.pressKeyPair(KeyEvent.KEYCODE_STAR)
-        navigation.assertActions(2L)
+        home.openContactWithShortcut(2)
+        assertEquals(Screen.Detail(2L), navigator.current)
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
+        assertEquals(Screen.Actions(2L), navigator.current)
 
-        assertFalse(actions.textExists("Edit", substring = true))
-        assertFalse(actions.textExists("Delete", substring = true))
+        assertFalse(
+            robot.composeRule.onAllNodesWithText("Edit", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+        assertFalse(
+            robot.composeRule.onAllNodesWithText("Delete", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
     }
 }

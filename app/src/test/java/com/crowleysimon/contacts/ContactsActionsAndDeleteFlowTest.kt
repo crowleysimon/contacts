@@ -1,20 +1,21 @@
 package com.crowleysimon.contacts
 
 import android.Manifest
-import android.content.Intent
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.crowleysimon.contacts.data.ContactDraft
+import com.crowleysimon.contacts.data.toSavedJson
 import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
 import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
-import com.crowleysimon.contacts.testing.robots.NavigatorRobot
-import com.crowleysimon.contacts.testing.robots.StartedIntentRobot
-import com.crowleysimon.contacts.data.toSavedJson
-import com.crowleysimon.contacts.data.ContactDraft
 import com.crowleysimon.contacts.ui.ContactsViewModel
-import com.crowleysimon.contacts.ui.MutationCompletion
 import com.crowleysimon.contacts.ui.FakeContactsRepository
+import com.crowleysimon.contacts.ui.MutationCompletion
 import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.Navigator
@@ -24,10 +25,10 @@ import com.crowleysimon.contacts.ui.theme.ContactsTheme
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -36,7 +37,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @HiltAndroidTest
@@ -59,13 +59,11 @@ class ContactsActionsAndDeleteFlowTest {
     @Inject
     lateinit var navigator: Navigator
 
-    private val navigation get() = NavigatorRobot(navigator)
-    private val intents get() = StartedIntentRobot { robot.nextStartedActivity() }
-
     private val home get() = robot.home
     private val detail get() = robot.detail
     private val actions get() = robot.actions
     private val editor get() = robot.edit
+    private val intents get() = robot.intents
 
     @Before
     fun setUp() {
@@ -77,16 +75,15 @@ class ContactsActionsAndDeleteFlowTest {
                 ContactFixtures.noPhonePerson(),
             ),
         )
-        home.awaitText("Alice Smith", substring = true)
+        home.awaitContact("Alice Smith")
     }
 
     @Test
     fun actionsCallAndMessageDispatchDialAndSmsIntentsViaKeypad() {
         // Open Actions for Alice Smith (row 0).
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("Add to favourites")
-        navigation.assertActions(1L)
-
+        actions.awaitFavoriteAction()
+        assertEquals(Screen.Actions(1L), navigator.current)
 
         // D-pad Down twice from row 0 to Message (index 2) and press hardware Call key -> chooses selected item.
         robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -105,56 +102,55 @@ class ContactsActionsAndDeleteFlowTest {
 
     @Test
     fun favouriteToggleRoundTripReordersHomeList() {
-        // Row 2 is Zara Parker (index 2 after Alice, No Phone Person? Wait: alphabetical: Alice, No Phone Person, Zara).
-        // Select Zara Parker (row index 2).
+        // Row 2 is Zara Parker (alphabetical: Alice, No Phone Person, Zara).
         robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
         robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        home.awaitText("Zara Parker", substring = true)
-        actions.awaitText("Add to favourites")
-        navigation.assertActions(2L)
+        home.awaitContact("Zara Parker")
+        actions.awaitFavoriteAction()
+        assertEquals(Screen.Actions(2L), navigator.current)
 
         // Activate row 0 (Add to favourites) via OK -> pops to Home, Zara now sorts first.
         robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        home.awaitText("3 contacts", substring = true)
-        navigation.assertHome()
+        home.awaitContactCount(3)
+        assertEquals(Screen.Home, navigator.current)
         assertEquals(2L to true, repository.lastFavorite)
 
         // Open row 1 (shortcut 1) -> must now be Zara Parker (id = 2).
         robot.pressKey(KeyEvent.KEYCODE_1)
-        detail.awaitText("0400 555 666")
-        navigation.assertDetail(2L)
+        detail.awaitPhone("0400 555 666")
+        assertEquals(Screen.Detail(2L), navigator.current)
 
         // Open Actions from Detail -> shows "Remove from favourites".
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("Remove from favourites")
+        actions.awaitFavoriteAction(favorited = true)
         robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        detail.awaitText("0400 555 666")
-        navigation.assertDetail(2L)
+        detail.awaitPhone("0400 555 666")
+        assertEquals(Screen.Detail(2L), navigator.current)
         assertEquals(2L to false, repository.lastFavorite)
     }
 
     @Test
     fun backDuringFavoriteWriteStaysOnActionsUntilCompletion() {
         robot.pressKey(KeyEvent.KEYCODE_1)
-        detail.awaitText("0400 111 222")
+        detail.awaitPhone("0400 111 222")
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("Add to favourites")
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        actions.awaitFavoriteAction()
+        val gate = CompletableDeferred<Unit>()
         repository.favoriteGate = gate
 
         robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        actions.pressBack()
-        actions.waitUntil { repository.lastFavorite == 1L to true }
-        navigation.assertActions(1L)
+        robot.pressBack()
+        robot.waitUntil { repository.lastFavorite == 1L to true }
+        assertEquals(Screen.Actions(1L), navigator.current)
         // An immediately repeated Back is still blocked until this route applies
         // Favorite, and cannot fall through to Home when completion arrives.
-        actions.pressBack()
-        navigation.assertActions(1L)
+        robot.pressBack()
+        assertEquals(Screen.Actions(1L), navigator.current)
 
         gate.complete(Unit)
-        detail.awaitText("0400 111 222")
-        navigation.assertDetail(1L)
+        detail.awaitPhone("0400 111 222")
+        assertEquals(Screen.Detail(1L), navigator.current)
         assertEquals(1L to true, repository.lastFavorite)
     }
 
@@ -162,101 +158,101 @@ class ContactsActionsAndDeleteFlowTest {
     fun deleteFromDetailActionsCancelKeepsContactAndConfirmPopsToRoot() {
         // Home -> Detail(1) -> Actions(1)
         robot.pressKey(KeyEvent.KEYCODE_1)
-        detail.awaitText("0400 111 222")
+        detail.awaitPhone("0400 111 222")
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("Add to favourites")
-        navigation.assertActions(1L)
+        actions.awaitFavoriteAction()
+        assertEquals(Screen.Actions(1L), navigator.current)
 
         // Shortcut 5 -> Delete -> ConfirmDialog
         robot.pressKey(KeyEvent.KEYCODE_5)
         actions.deleteConfirmation().awaitVisible()
-        actions.assertTextDisplayed("Delete contact")
-        actions.assertTextDisplayed("Cancel")
+        actions.deleteConfirmation().assertConfirmDisplayed()
+        actions.deleteConfirmation().assertCancelDisplayed()
 
         // Cancel dismisses dialog and leaves contact intact.
         actions.deleteConfirmation().cancel()
         actions.deleteConfirmation().awaitDismissed()
-        navigation.assertActions(1L)
+        assertEquals(Screen.Actions(1L), navigator.current)
         assertNull(repository.lastDeletedId)
 
         // Trigger Delete again and confirm -> popToRoot returns to Home (not Detail(1)).
         robot.pressKey(KeyEvent.KEYCODE_5)
         actions.deleteConfirmation().awaitVisible()
-        actions.deleteConfirmation().confirmWithText("Delete contact")
-        home.awaitText("2 contacts", substring = true)
+        actions.deleteConfirmation().confirm()
+        home.awaitContactCount(2)
         assertEquals(1L, repository.lastDeletedId)
-        navigation.assertHome()
+        assertEquals(Screen.Home, navigator.current)
     }
 
     @Test
     fun unrelatedErrorAndNullCompletionsDoNotTrapBackOnActions() {
         robot.pressKey(KeyEvent.KEYCODE_1)
-        detail.awaitText("0400 111 222")
+        detail.awaitPhone("0400 111 222")
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("Add to favourites")
+        actions.awaitFavoriteAction()
         val viewModel = robot.viewModel<ContactsViewModel>()
         viewModel.viewModelScope.launch {
             viewModel.contactState(2L).collect()
         }
-        actions.waitForIdle() // Resolve Zara, without selecting her on this Actions route.
+        robot.waitForIdle() // Resolve Zara, without selecting her on this Actions route.
         repository.failNextFavorite = true
         viewModel.setFavorite(2L, true) // This route still displays Alice.
-        actions.waitUntil { viewModel.mutationState.value.error }
-        navigation.assertActions(1L)
-        actions.pressBack()
-        navigation.assertDetail(1L)
+        robot.waitUntil { viewModel.mutationState.value.error }
+        assertEquals(Screen.Actions(1L), navigator.current)
+        robot.pressBack()
+        assertEquals(Screen.Detail(1L), navigator.current)
 
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("Add to favourites")
+        actions.awaitFavoriteAction()
         assertTrue(viewModel.mutationState.value.error)
         viewModel.clearMutation() // The null rest state is not a local write.
-        actions.pressBack()
-        navigation.assertDetail(1L)
+        robot.pressBack()
+        assertEquals(Screen.Detail(1L), navigator.current)
     }
 
     @Test
     fun unrelatedFavoriteWriteDoesNotTrapBackOnActions() {
         robot.pressKey(KeyEvent.KEYCODE_1)
-        detail.awaitText("0400 111 222")
+        detail.awaitPhone("0400 111 222")
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("Add to favourites")
+        actions.awaitFavoriteAction()
         val viewModel = robot.viewModel<ContactsViewModel>()
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
         repository.favoriteGate = gate
         viewModel.viewModelScope.launch {
             viewModel.contactState(2L).collect()
         }
-        actions.waitForIdle() // Resolve Zara, without selecting her on this Actions route.
+        robot.waitForIdle() // Resolve Zara, without selecting her on this Actions route.
         viewModel.setFavorite(2L, true) // Another route's pending mutation.
-        actions.waitUntil { viewModel.mutationState.value.inFlight }
+        robot.waitUntil { viewModel.mutationState.value.inFlight }
 
-        actions.pressBack()
-        navigation.assertDetail(1L)
+        robot.pressBack()
+        assertEquals(Screen.Detail(1L), navigator.current)
         gate.complete(Unit)
     }
 
     @Test
     fun unrelatedSavedResultDoesNotTrapBackOnActions() {
         robot.pressKey(KeyEvent.KEYCODE_1)
-        detail.awaitText("0400 111 222")
+        detail.awaitPhone("0400 111 222")
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("Add to favourites")
+        actions.awaitFavoriteAction()
         val viewModel = robot.viewModel<ContactsViewModel>()
         viewModel.save(null, ContactDraft(name = "Saved elsewhere", operationId = "other-editor"))
-        actions.waitUntil { viewModel.mutationState.value.savedId != null }
-        navigation.assertActions(1L)
+        robot.waitUntil { viewModel.mutationState.value.savedId != null }
+        assertEquals(Screen.Actions(1L), navigator.current)
 
-        actions.pressBack()
-        navigation.assertDetail(1L)
+        robot.pressBack()
+        assertEquals(Screen.Detail(1L), navigator.current)
         assertEquals(MutationCompletion.Saved, viewModel.mutationState.value.completion)
     }
 
     @Test
     fun recreatedActionsSuppressWritesUntilThePendingLookupCompletes() {
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("Add to favourites")
+        actions.awaitFavoriteAction()
         val saved = contact(id = 1, name = "Alice Smith", phone = "0400 111 222").toSavedJson()
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
         repository.contactGate = gate
         // Model process restoration with a new ViewModel, not a configuration-only
         // recreation that retains the old ViewModel's still-fresh shared observation.
@@ -277,18 +273,19 @@ class ContactsActionsAndDeleteFlowTest {
                 }
             }
         }
-        actions.awaitText("Resolving contact. Writes are temporarily unavailable.")
+        actions.awaitResolvingWritesDisabled()
         robot.pressKey(KeyEvent.KEYCODE_1)
         robot.pressKey(KeyEvent.KEYCODE_5)
         robot.pressKey(KeyEvent.KEYCODE_CALL)
         assertNull(repository.lastFavorite)
         assertNull(repository.lastDeletedId)
         actions.deleteConfirmation().assertAbsent()
-        navigation.assertActions(1L)
+        assertEquals(Screen.Actions(1L), navigator.current)
 
         gate.complete(Unit)
-        actions.awaitText("Add to favourites")
-        actions.assertTextAbsent("Resolving contact. Writes are temporarily unavailable.")
+        actions.awaitFavoriteAction()
+        robot.composeRule.onNodeWithText("Resolving contact. Writes are temporarily unavailable.")
+            .assertDoesNotExist()
     }
 
     @Test
@@ -296,38 +293,44 @@ class ContactsActionsAndDeleteFlowTest {
         // Row index 1 is "No Phone Person" (id = 3).
         robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("No Phone Person", substring = true)
-        actions.awaitText("Add to favourites")
-        navigation.assertActions(3L)
+        actions.awaitContactHeader("No Phone Person")
+        actions.awaitFavoriteAction()
+        assertEquals(Screen.Actions(3L), navigator.current)
 
-        actions.assertTextDisplayed("Edit")
-        actions.assertTextDisplayed("Delete")
-        assertFalse(actions.contentDescriptionExists(", Call", substring = true))
-        assertFalse(actions.textExists("Message"))
+        robot.composeRule.onNodeWithText("Edit").assertIsDisplayed()
+        robot.composeRule.onNodeWithText("Delete").assertIsDisplayed()
+        assertFalse(
+            robot.composeRule.onAllNodesWithContentDescription(", Call", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+        assertFalse(
+            robot.composeRule.onAllNodesWithText("Message").fetchSemanticsNodes().isNotEmpty(),
+        )
 
         // Shortcut 2 goes straight to Edit (skipping omitted Call and Message).
         robot.pressKey(KeyEvent.KEYCODE_2)
-        editor.awaitText("Edit contact")
-        navigation.assertEditor(3L)
+        editor.awaitEditContact()
+        assertEquals(Screen.Edit(3L), navigator.current)
     }
 
     @Test
     fun favoriteAndDeleteFailuresShowErrorAndStayOnActions() {
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitText("Add to favourites")
-        navigation.assertActions(1L)
+        actions.awaitFavoriteAction()
+        assertEquals(Screen.Actions(1L), navigator.current)
 
         repository.failNextFavorite = true
         robot.pressKey(KeyEvent.KEYCODE_1)
-        actions.awaitText("Could not change the contact")
-        navigation.assertActions(1L)
+        actions.awaitError()
+        assertEquals(Screen.Actions(1L), navigator.current)
 
         repository.failNextDelete = true
         robot.pressKey(KeyEvent.KEYCODE_5)
         actions.deleteConfirmation().awaitVisible()
-        actions.deleteConfirmation().confirmWithText("Delete contact")
+        actions.deleteConfirmation().confirm()
         actions.deleteConfirmation().awaitDismissed()
-        actions.assertTextDisplayed("Could not change the contact")
-        navigation.assertActions(1L)
+        robot.composeRule.onNodeWithText("Could not change the contact").assertIsDisplayed()
+        assertEquals(Screen.Actions(1L), navigator.current)
     }
 }

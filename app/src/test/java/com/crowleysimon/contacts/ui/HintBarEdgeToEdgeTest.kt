@@ -6,11 +6,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import com.crowleysimon.contacts.testing.robots.RobotWindowInsetsOverride
-import com.crowleysimon.contacts.testing.robots.EditContactRobot
-import com.crowleysimon.contacts.testing.robots.HintBarRobot
-import com.crowleysimon.contacts.testing.robots.SearchRobot
-import com.crowleysimon.contacts.testing.robots.ScreenTestHarness
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowInsets as OverriddenWindowInsets
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import com.crowleysimon.contacts.ui.nav.AppController
@@ -40,17 +44,14 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 class HintBarEdgeToEdgeTest {
     @get:Rule
-    val robot = ScreenTestHarness()
-
-    private val hintBar = HintBarRobot(robot)
-    private val search = SearchRobot(robot)
-    private val editor = EditContactRobot(robot)
+    val composeRule = createComposeRule()
 
     private val controller = AppController(Navigator())
 
     @Composable
     private fun withSystemInsets(content: @Composable () -> Unit) {
-        RobotWindowInsetsOverride(
+        DeviceConfigurationOverride(
+            DeviceConfigurationOverride.OverriddenWindowInsets(
                 WindowInsetsCompat.Builder()
                     .setInsets(
                         WindowInsetsCompat.Type.navigationBars(),
@@ -61,14 +62,31 @@ class HintBarEdgeToEdgeTest {
                         Insets.of(0, 0, 0, 240),
                     )
                     .build(),
+            ),
         ) {
             ContactsTheme(content = content)
         }
     }
 
+    private fun assertHintBarPinnedToRootBottom() {
+        // DeviceConfigurationOverride exposes the host and content roots; either
+        // carries the same full-window bounds.
+        val root = composeRule.onAllNodes(isRoot())[0].getUnclippedBoundsInRoot()
+        val bar = composeRule.onNodeWithTag("hint-bar").getUnclippedBoundsInRoot()
+
+        assertEquals("hint bar must span the app width", root.left.value, bar.left.value, 0.5f)
+        assertEquals("hint bar must span the app width", root.right.value, bar.right.value, 0.5f)
+        assertEquals(
+            "hint bar must stay pinned to the app root while the IME inset shows",
+            root.bottom.value,
+            bar.bottom.value,
+            0.5f,
+        )
+    }
+
     @Test
     fun searchHintBarStaysPinnedToTheRootWithTheImeInsetShowing() {
-        search.setContent {
+        composeRule.setContent {
             withSystemInsets {
                 SearchScreen(
                     query = "042",
@@ -83,14 +101,14 @@ class HintBarEdgeToEdgeTest {
                 )
             }
         }
-        search.waitForIdle()
+        composeRule.waitForIdle()
 
-        hintBar.assertPinnedToRootBottom()
+        assertHintBarPinnedToRootBottom()
     }
 
     @Test
     fun editHintBarStaysPinnedToTheRootWithTheImeInsetShowing() {
-        editor.setContent {
+        composeRule.setContent {
             withSystemInsets {
                 EditScreen(
                     existing = null,
@@ -103,9 +121,9 @@ class HintBarEdgeToEdgeTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        hintBar.assertPinnedToRootBottom()
+        assertHintBarPinnedToRootBottom()
     }
 
     @Test
@@ -114,14 +132,16 @@ class HintBarEdgeToEdgeTest {
     fun editMissingStateKeepsNavigationBarInsetBackgroundColoured() {
         val navBarPx = 96
         var background = Color.Unspecified
-        editor.setContent {
-            RobotWindowInsetsOverride(
+        composeRule.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.OverriddenWindowInsets(
                     WindowInsetsCompat.Builder()
                         .setInsets(
                             WindowInsetsCompat.Type.navigationBars(),
                             Insets.of(0, 0, 0, navBarPx),
                         )
                         .build(),
+                ),
             ) {
                 ContactsTheme(darkTheme = false) {
                     background = MaterialTheme.colorScheme.background
@@ -142,9 +162,9 @@ class HintBarEdgeToEdgeTest {
                 }
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        val pixels = hintBar.captureRootPixels()
+        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
         val expected = background
         for (y in (pixels.height - navBarPx) until pixels.height) {
             for (x in 0 until pixels.width) {

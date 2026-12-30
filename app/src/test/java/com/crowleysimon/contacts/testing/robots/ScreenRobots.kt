@@ -1,201 +1,273 @@
 package com.crowleysimon.contacts.testing.robots
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.lifecycle.Lifecycle
-import com.crowleysimon.contacts.MainActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 
-/** A screen-facing robot. Compose mechanics are delegated to the active test harness. */
-abstract class ScreenRobot(
-    interactions: ScreenInteractions,
-) : ScreenInteractions by interactions {
-    private val app: ContactsAppRobot? = interactions as? ContactsAppRobot
+private const val DEFAULT_TIMEOUT_MS = 5_000L
 
-    protected fun app(): ContactsAppRobot = checkNotNull(app) {
-        "This operation needs the MainActivity harness"
+private fun ContactsAppRobot.awaitNodeWithText(text: String, substring: Boolean = false) {
+    waitUntil(DEFAULT_TIMEOUT_MS) {
+        composeRule.onAllNodesWithText(text, substring = substring)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
     }
+}
 
-    fun pressKey(keyCode: Int) = app().pressKey(keyCode)
+private fun ContactsAppRobot.awaitNodeWithTextGone(text: String, substring: Boolean = false) {
+    waitUntil(DEFAULT_TIMEOUT_MS) {
+        composeRule.onAllNodesWithText(text, substring = substring)
+            .fetchSemanticsNodes()
+            .isEmpty()
+    }
+}
 
-    fun pressKeyPair(keyCode: Int, repeatCount: Int = 0) = app().pressKeyPair(keyCode, repeatCount)
+private fun ContactsAppRobot.awaitNodeWithTag(tag: String) {
+    waitUntil(DEFAULT_TIMEOUT_MS) {
+        composeRule.onAllNodesWithTag(tag)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+    }
+}
 
-    fun holdKey(keyCode: Int, repeats: Int = 3) = app().holdKey(keyCode, repeats)
+class HomeRobot(private val app: ContactsAppRobot) {
+    fun awaitContact(name: String) = app.awaitNodeWithText(name, substring = true)
 
-    fun pressBack() = app().pressBack()
+    fun awaitContactCount(count: Int) = app.awaitNodeWithText("$count contacts", substring = true)
 
-    fun nextStartedActivity(): Intent? = app().nextStartedActivity()
-
-    fun onActivity(action: (MainActivity) -> Unit) = app().onActivity(action)
-
-    val hints get() = HintBarRobot(this)
-
-    fun enterHardwareDigits(digits: String) {
-        digits.forEach { digit ->
-            require(digit.isDigit()) { "Expected only hardware digits, got $digits" }
-            pressKey(KeyEvent.KEYCODE_0 + digit.digitToInt())
+    fun awaitEmpty(readOnly: Boolean = false) {
+        app.awaitNodeWithText("No contacts yet")
+        val subtitle = if (readOnly) "Press # to search" else "Press Call to add one, or # to search"
+        app.composeRule.onNodeWithText(subtitle).assertIsDisplayed()
+        if (readOnly) {
+            check(
+                app.composeRule.onAllNodesWithText("Press Call to add one", substring = true)
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            ) { "Read-only empty state must not prompt to add contacts" }
         }
     }
 
-    fun recreateActivity() = app().recreateActivity()
+    fun awaitWriteDeniedBanner() {
+        app.awaitNodeWithTag("home-write-denied")
+        app.composeRule.onNodeWithTag("home-write-denied").assertIsDisplayed()
+    }
 
-    fun moveActivityTo(state: Lifecycle.State) = app().moveActivityTo(state)
-}
-
-class HomeRobot(interactions: ScreenInteractions) : ScreenRobot(interactions) {
     fun openSelectedContact(): ContactDetailRobot {
-        pressKeyPair(KeyEvent.KEYCODE_DPAD_CENTER)
-        return app().detail
+        app.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        return app.detail
     }
 
     fun openContactWithShortcut(number: Int): ContactDetailRobot {
         require(number in 1..9)
-        pressKeyPair(KeyEvent.KEYCODE_0 + number)
-        return app().detail
+        app.pressKey(KeyEvent.KEYCODE_0 + number)
+        return app.detail
     }
 
     fun openActions(): ContactActionsRobot {
-        pressKey(KeyEvent.KEYCODE_STAR)
-        return app().actions
+        app.pressKey(KeyEvent.KEYCODE_STAR)
+        return app.actions
     }
 
     fun openSearch(): SearchRobot {
-        pressKeyPair(KeyEvent.KEYCODE_POUND)
-        return app().search
-    }
-
-    fun openActionsWithKeyPair(): ContactActionsRobot {
-        pressKeyPair(KeyEvent.KEYCODE_STAR)
-        return app().actions
-    }
-
-    fun openSearchUsingKeypad(): SearchRobot {
-        pressKey(KeyEvent.KEYCODE_POUND)
-        return app().search
+        app.pressKey(KeyEvent.KEYCODE_POUND)
+        return app.search
     }
 
     fun newContact(): EditContactRobot {
-        pressKeyPair(KeyEvent.KEYCODE_CALL)
-        return app().edit
-    }
-
-    fun newContactWithHardwareKey(): EditContactRobot {
-        pressKey(KeyEvent.KEYCODE_CALL)
-        return app().edit
+        app.pressKey(KeyEvent.KEYCODE_CALL)
+        return app.edit
     }
 
     fun assertContactVisible(name: String, substring: Boolean = false) {
-        assertTextDisplayed(name, substring = substring)
+        app.composeRule.onNodeWithText(name, substring = substring).assertIsDisplayed()
+    }
+
+    fun assertShown() {
+        app.composeRule.onNodeWithTag("home-screen").assertIsDisplayed()
     }
 }
 
-class ContactDetailRobot(interactions: ScreenInteractions) : ScreenRobot(interactions) {
+class ContactDetailRobot(private val app: ContactsAppRobot) {
+    fun awaitPhone(phone: String) = app.awaitNodeWithText(phone)
+
+    fun awaitAddress(address: String) = app.awaitNodeWithText(address)
+
+    fun awaitNoPhone() = app.awaitNodeWithText("No phone number")
+
     fun openActions(): ContactActionsRobot {
-        pressKey(KeyEvent.KEYCODE_STAR)
-        return app().actions
+        app.pressKey(KeyEvent.KEYCODE_STAR)
+        return app.actions
     }
 
     fun backToHome(): HomeRobot {
-        pressKeyPair(KeyEvent.KEYCODE_BACK)
-        return app().home
+        app.pressKey(KeyEvent.KEYCODE_BACK)
+        return app.home
     }
 
-    fun assertPhone(phone: String) = assertTextDisplayed(phone)
+    fun assertName(name: String) {
+        app.composeRule.onNodeWithText(name).assertIsDisplayed()
+    }
 
-    fun assertEmail(email: String) = assertTextDisplayed(email)
+    fun assertPhone(phone: String) {
+        app.composeRule.onNodeWithText(phone).assertIsDisplayed()
+    }
 
-    fun assertMissing() = assertTextDisplayed("Contact not found")
+    fun assertEmail(email: String) {
+        app.composeRule.onNodeWithText(email).assertIsDisplayed()
+    }
+
+    fun assertMissing() {
+        app.composeRule.onNodeWithText("Contact not found").assertIsDisplayed()
+    }
 }
 
-class ContactActionsRobot(interactions: ScreenInteractions) : ScreenRobot(interactions) {
-    fun deleteConfirmation() = ConfirmationDialogRobot(this, "Delete contact?")
+class ContactActionsRobot(private val app: ContactsAppRobot) {
+    fun deleteConfirmation() = ConfirmationDialogRobot(
+        app = app,
+        title = "Delete contact?",
+        confirmLabel = "Delete contact",
+    )
 
-    fun backToDetail(): ContactDetailRobot {
-        pressBack()
-        return app().detail
+    fun awaitFavoriteAction(favorited: Boolean = false) {
+        app.awaitNodeWithText(if (favorited) "Remove from favourites" else "Add to favourites")
     }
+
+    fun awaitMessageAction() = app.awaitNodeWithText("Message")
+
+    fun awaitContactHeader(name: String) = app.awaitNodeWithText(name, substring = true)
+
+    fun awaitResolvingWritesDisabled() =
+        app.awaitNodeWithText("Resolving contact. Writes are temporarily unavailable.")
+
+    fun awaitError() = app.awaitNodeWithText("Could not change the contact")
 
     fun openEditor(): EditContactRobot {
-        pressKey(KeyEvent.KEYCODE_4)
-        return app().edit
+        app.pressKey(KeyEvent.KEYCODE_4)
+        return app.edit
+    }
+
+    fun backToDetail(): ContactDetailRobot {
+        app.pressBack()
+        return app.detail
     }
 }
 
-class EditContactRobot(interactions: ScreenInteractions) : ScreenRobot(interactions) {
-    fun discardConfirmation() = ConfirmationDialogRobot(this, "Discard changes?")
+class EditContactRobot(private val app: ContactsAppRobot) {
+    fun discardConfirmation() = ConfirmationDialogRobot(
+        app = app,
+        title = "Discard changes?",
+        confirmLabel = "Discard",
+        useLastConfirm = true,
+    )
 
-    fun enterName(name: String) = enterTextInTag("field-name", name)
+    fun awaitNewContact() = app.awaitNodeWithText("New contact")
 
-    fun enterPhone(phone: String) = enterTextInTag("field-phone", phone)
+    fun awaitEditContact() = app.awaitNodeWithText("Edit contact")
 
-    fun assertName(name: String) = assertTagText("field-name", name)
+    fun awaitNameField() = app.awaitNodeWithTag("field-name")
 
-    fun assertPhone(phone: String) = assertTagText("field-phone", phone)
+    fun awaitPhoneField() = app.awaitNodeWithTag("field-phone")
+
+    fun awaitSaveError() = app.awaitNodeWithText("Could not save the contact")
+
+    fun enterName(name: String) {
+        app.composeRule.onNodeWithTag("field-name").performTextInput(name)
+    }
+
+    fun enterPhone(phone: String) {
+        app.composeRule.onNodeWithTag("field-phone").performTextInput(phone)
+    }
+
+    fun replaceName(name: String) {
+        app.composeRule.onNodeWithTag("field-name").performTextReplacement(name)
+    }
+
+    fun replaceNote(note: String) {
+        app.composeRule.onNodeWithTag("field-note").performTextReplacement(note)
+    }
+
+    fun enterPhoneDigits(digits: String) = app.enterHardwareDigits(digits)
+
+    fun tapSave() {
+        app.composeRule.onNodeWithText("Save").performClick()
+        app.waitForIdle()
+    }
+
+    fun tapBackHint() {
+        app.composeRule.onNodeWithTag("hint-Back").performClick()
+    }
+
+    fun saveWithOk() = app.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+
+    fun assertName(name: String) {
+        app.composeRule.onNodeWithTag("field-name").assertTextContains(name)
+    }
+
+    fun assertPhone(phone: String) {
+        app.composeRule.onNodeWithTag("field-phone").assertTextContains(phone)
+    }
+
+    fun assertEmail(email: String) {
+        app.composeRule.onNodeWithTag("field-email").assertTextContains(email)
+    }
+
+    fun assertNote(note: String) {
+        app.composeRule.onNodeWithTag("field-note").assertTextContains(note)
+    }
 }
 
-class SearchRobot(interactions: ScreenInteractions) : ScreenRobot(interactions) {
-    fun enterQuery(query: String) = enterText(query)
+class SearchRobot(private val app: ContactsAppRobot) {
+    fun awaitReady() = app.awaitNodeWithText("Name or number")
+
+    fun awaitResult(name: String) = app.awaitNodeWithText(name, substring = true)
+
+    fun awaitResultGone(name: String) = app.awaitNodeWithTextGone(name, substring = true)
+
+    fun awaitNoMatches() = app.awaitNodeWithText("No contacts match")
+
+    fun awaitNoMatchesGone() = app.awaitNodeWithTextGone("No contacts match")
+
+    fun awaitFocusOnResults() = app.awaitNodeWithText("Field")
+
+    fun awaitFocusOnField() = app.awaitNodeWithText("Erase")
+
+    fun enterQuery(query: String) {
+        app.composeRule.onNode(hasSetTextAction()).performTextInput(query)
+        app.waitForIdle()
+    }
+
+    fun enterKeypadDigits(digits: String) = app.enterHardwareDigits(digits)
 
     fun openSelectedResult(): ContactDetailRobot {
-        pressKeyPair(KeyEvent.KEYCODE_DPAD_CENTER)
-        return app().detail
+        app.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        return app.detail
     }
 
     fun openResultWithShortcut(number: Int): ContactDetailRobot {
         require(number in 1..9)
-        pressKey(KeyEvent.KEYCODE_0 + number)
-        return app().detail
+        app.pressKey(KeyEvent.KEYCODE_0 + number)
+        return app.detail
     }
 
     fun openActions(): ContactActionsRobot {
-        pressKey(KeyEvent.KEYCODE_STAR)
-        return app().actions
+        app.pressKey(KeyEvent.KEYCODE_STAR)
+        return app.actions
     }
 
-    fun backToResults(): SearchRobot {
-        pressBack()
-        return this
+    fun assertQuery(query: String) {
+        app.composeRule.onNodeWithTag("search-field").assertTextContains(query)
     }
 
     fun assertResultVisible(name: String, substring: Boolean = false) {
-        assertTextDisplayed(name, substring = substring)
+        app.composeRule.onNodeWithText(name, substring = substring).assertIsDisplayed()
     }
-}
-
-class PermissionRobot(interactions: ScreenInteractions) : ScreenRobot(interactions) {
-    fun assertPermissionScreen() = assertTextDisplayed("Contacts access")
-}
-
-class HintBarRobot(interactions: ScreenInteractions) : ScreenRobot(interactions) {
-    fun assertVisible(vararg hints: Hint) = hints.forEach { assertTagExists(it.tag) }
-
-    fun assertDisplayed(vararg hints: Hint) = hints.forEach { assertTagDisplayed(it.tag) }
-
-    fun assertAbsent(vararg hints: Hint) = hints.forEach { assertTagAbsent(it.tag) }
-
-    fun click(hint: Hint) = clickTag(hint.tag)
-
-    fun assertPinnedToRootBottom() {
-        // DeviceConfigurationOverride exposes the host and content roots; either
-        // carries the same full-window bounds.
-        val root = rootBounds()
-        val bar = tagBounds("hint-bar")
-
-        org.junit.Assert.assertEquals("hint bar must span the app width", root.left.value, bar.left.value, 0.5f)
-        org.junit.Assert.assertEquals("hint bar must span the app width", root.right.value, bar.right.value, 0.5f)
-        org.junit.Assert.assertEquals(
-            "hint bar must stay pinned to the app root while the IME inset shows",
-            root.bottom.value,
-            bar.bottom.value,
-            0.5f,
-        )
-    }
-}
-
-enum class Hint(val tag: String) {
-    OK("hint-OK"),
-    CALL("hint-Call"),
-    BACK("hint-Back"),
-    STAR("hint-*"),
-    POUND("hint-#"),
-    NUMBER_SHORTCUTS("hint-1–9"),
 }

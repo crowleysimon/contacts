@@ -1,10 +1,11 @@
 package com.crowleysimon.contacts.ui.screens.home
 
-import com.crowleysimon.contacts.testing.robots.HomeRobot
-import com.crowleysimon.contacts.testing.robots.RobotWindowSizeOverride
-import com.crowleysimon.contacts.testing.robots.Hint
-import com.crowleysimon.contacts.testing.robots.NavigatorRobot
-import com.crowleysimon.contacts.testing.robots.ScreenTestHarness
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowSize
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.crowleysimon.contacts.data.ContactSummary
@@ -25,12 +26,9 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class HomeScreenTest {
     @get:Rule
-    val robot = ScreenTestHarness()
-
-    private val home = HomeRobot(robot)
+    val composeRule = createComposeRule()
 
     private val navigator = Navigator()
-    private val navigation = NavigatorRobot(navigator)
     private val controller = AppController(navigator)
 
     @Before
@@ -57,7 +55,7 @@ class HomeScreenTest {
             onSearch = { navigator.push(Screen.Search) },
         ),
     ) {
-        home.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 HomeScreen(
                     state = ContactsUiState(contacts = contacts),
@@ -66,54 +64,57 @@ class HomeScreenTest {
                 )
             }
         }
-        home.waitForIdle()
+        composeRule.waitForIdle()
     }
 
     @Test
     fun `rows render names, numbers and the favourite mark`() {
         setScreen(listOf(summary(1, "Alice", "0400 111 222"), summary(2, "Bob")))
 
-        home.assertContactVisible("Alice", substring = true)
-        home.assertTextDisplayed("0400 111 222")
-        home.assertContactVisible("Bob", substring = true)
-        home.assertTextDisplayed("No phone number")
+        composeRule.onNodeWithText("Alice", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("0400 111 222").assertIsDisplayed()
+        composeRule.onNodeWithText("Bob", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("No phone number").assertIsDisplayed()
     }
 
     @Test
     fun emptyStateKeepsNewAndSearchReachable() {
         setScreen(emptyList())
 
-        home.assertTextDisplayed("No contacts yet")
-        home.hints.assertAbsent(Hint.OK)
-        home.hints.assertDisplayed(Hint.CALL, Hint.POUND)
+        composeRule.onNodeWithText("No contacts yet").assertIsDisplayed()
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-Call").assertIsDisplayed()
+        composeRule.onNodeWithTag("hint-#").assertIsDisplayed()
     }
 
     @Test
     fun `call opens the new contact editor`() {
         setScreen(listOf(summary(1, "Alice")))
 
-        home.runOnIdle { controller.handleKey(HardwareKey.Call) }
+        composeRule.runOnIdle { controller.handleKey(HardwareKey.Call) }
 
-        navigation.assertEditor()
+        assertEquals(Screen.Edit(null), navigator.current)
     }
 
     @Test
     fun `hash opens search and star opens actions for the selected row`() {
         setScreen(listOf(summary(7, "Alice", starred = true)))
 
-        home.runOnIdle { controller.handleKey(HardwareKey.Pound) }
-        navigation.assertSearch()
+        composeRule.runOnIdle { controller.handleKey(HardwareKey.Pound) }
+        assertEquals(Screen.Search, navigator.current)
 
-        home.runOnIdle { controller.handleKey(HardwareKey.Star) }
-        navigation.assertActions(7)
+        composeRule.runOnIdle { controller.handleKey(HardwareKey.Star) }
+        assertEquals(Screen.Actions(7), navigator.current)
     }
 
     @Test
     fun homeHintBarDropsOkAndJumpHints() {
         val contacts = (1..8).map { summary(it.toLong(), "Contact $it") }
 
-        home.setContent {
-            RobotWindowSizeOverride(DpSize(270.dp, 360.dp)) {
+        composeRule.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.WindowSize(DpSize(270.dp, 360.dp)),
+            ) {
                 ContactsTheme {
                     HomeScreen(
                         state = ContactsUiState(contacts = contacts),
@@ -128,10 +129,12 @@ class HomeScreenTest {
                 }
             }
         }
-        home.waitForIdle()
+        composeRule.waitForIdle()
 
-        home.hints.assertAbsent(Hint.OK)
-        home.hints.assertAbsent(Hint.NUMBER_SHORTCUTS)
-        home.hints.assertDisplayed(Hint.CALL, Hint.STAR, Hint.POUND)
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-1–9").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-Call").assertIsDisplayed()
+        composeRule.onNodeWithTag("hint-*").assertIsDisplayed()
+        composeRule.onNodeWithTag("hint-#").assertIsDisplayed()
     }
 }

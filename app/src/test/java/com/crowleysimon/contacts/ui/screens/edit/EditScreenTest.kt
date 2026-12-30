@@ -18,11 +18,24 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.platform.PlatformTextInputSession
 import androidx.compose.ui.platform.SoftwareKeyboardController
-import com.crowleysimon.contacts.testing.robots.RobotPlatformTextInputOverride
-import com.crowleysimon.contacts.testing.robots.RobotWindowInsetsOverride
-import com.crowleysimon.contacts.testing.robots.Hint
-import com.crowleysimon.contacts.testing.robots.EditContactRobot
-import com.crowleysimon.contacts.testing.robots.ScreenTestHarness
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.PlatformTextInputMethodTestOverride
+import androidx.compose.ui.test.WindowInsets as OverriddenWindowInsets
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import com.crowleysimon.contacts.data.Contact
@@ -49,9 +62,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class EditScreenTest {
     @get:Rule
-    val robot = ScreenTestHarness()
-
-    private val editor = EditContactRobot(robot)
+    val composeRule = createComposeRule()
 
     private val controller = AppController(Navigator())
 
@@ -65,7 +76,7 @@ class EditScreenTest {
         var captured: ContactDraft? = null
         var saved = false
 
-        editor.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = null,
@@ -82,25 +93,28 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.hints.assertVisible(Hint.OK)
-        editor.enterName("Alice")
-        editor.enterPhone("0400 111 222")
-        editor.focusTag("field-name")
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("hint-OK").assertExists()
+        composeRule.onNodeWithTag("field-name").performTextInput("Alice")
+        composeRule.onNodeWithTag("field-phone").performTextInput("0400 111 222")
+        composeRule.onNodeWithTag("field-name").requestFocus()
+        composeRule.waitForIdle()
 
-        editor.runOnIdle {
+        composeRule.runOnIdle {
             assertFalse(controller.hardwareShortcutsEnabled)
             assertFalse(controller.handleKey(HardwareKey.Call))
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
         assertNull(captured)
         assertFalse(saved)
 
-        editor.keyDownAndUpOnTag("field-name", Key.DirectionCenter)
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            keyDown(Key.DirectionCenter)
+            keyUp(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
 
         assertEquals("Alice", captured?.name)
         assertEquals("0400 111 222", captured?.phone)
@@ -109,7 +123,7 @@ class EditScreenTest {
 
     @Test
     fun `existing contact populates the fields`() {
-        editor.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = contact(
@@ -128,19 +142,19 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.assertName("Alice Smith")
-        editor.assertPhone("0400 111 222")
-        editor.assertTagText("field-email", "alice@example.com")
-        editor.assertTagText("field-note", "After lunch")
+        composeRule.onNodeWithTag("field-name").assertTextContains("Alice Smith")
+        composeRule.onNodeWithTag("field-phone").assertTextContains("0400 111 222")
+        composeRule.onNodeWithTag("field-email").assertTextContains("alice@example.com")
+        composeRule.onNodeWithTag("field-note").assertTextContains("After lunch")
     }
 
     @Test
     fun typingIntoAPrefilledNameReplacesTheSeed() {
         var captured: ContactDraft? = null
 
-        editor.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = contact(
@@ -160,20 +174,24 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
         // The editor opens the existing name with the whole seed selected, so
         // the first key the IME delivers replaces it instead of splicing in.
-        editor.enterName("B")
-        editor.keyDownAndUpOnTag("field-name", Key.DirectionCenter)
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("field-name").performTextInput("B")
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            keyDown(Key.DirectionCenter)
+            keyUp(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
 
         assertEquals("B", captured?.name)
     }
 
     @Test
     fun draftSurvivesSavedInstanceStateRestore() {
-        editor.setContent(preserveInstanceState = true) {
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = null,
@@ -186,20 +204,21 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.enterName("Alice")
-        editor.enterPhone("0400 111 222")
+        composeRule.onNodeWithTag("field-name").performTextInput("Alice")
+        composeRule.onNodeWithTag("field-phone").performTextInput("0400 111 222")
 
-        editor.restoreState()
+        restorationTester.emulateSavedInstanceStateRestore()
 
-        editor.assertName("Alice")
-        editor.assertPhone("0400 111 222")
+        composeRule.onNodeWithTag("field-name").assertTextContains("Alice")
+        composeRule.onNodeWithTag("field-phone").assertTextContains("0400 111 222")
     }
 
     @Test
     fun discardConfirmationSurvivesSavedInstanceStateRestore() {
-        editor.setContent(preserveInstanceState = true) {
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = null,
@@ -212,23 +231,24 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.enterName("Alice")
-        editor.hints.click(Hint.BACK)
-        editor.discardConfirmation().assertExists()
+        composeRule.onNodeWithTag("field-name").performTextInput("Alice")
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        composeRule.onNodeWithText("Discard changes?").assertExists()
 
-        editor.restoreState()
+        restorationTester.emulateSavedInstanceStateRestore()
 
-        editor.discardConfirmation().assertExists()
+        composeRule.onNodeWithText("Discard changes?").assertExists()
     }
 
     @Test
     fun focusReturnsToTheNameFieldWhenRowsComposeAfterRecreation() {
+        val restorationTester = StateRestorationTester(composeRule)
         var loading by mutableStateOf(true)
         var existing by mutableStateOf<Contact?>(null)
 
-        editor.setContent(preserveInstanceState = true) {
+        restorationTester.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = existing,
@@ -241,42 +261,43 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
         // The contact arrives and the editor fills; Name takes focus.
-        editor.runOnIdle {
+        composeRule.runOnIdle {
             existing = contact(id = 4, name = "Alice Smith")
             loading = false
         }
-        editor.waitForIdle()
-        editor.assertTagFocused("field-name")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").assertIsFocused()
 
         // A configuration change restarts the route on its Loading frame while
         // rememberSaveable carries the initialized editor across.
-        editor.runOnIdle {
+        composeRule.runOnIdle {
             existing = null
             loading = true
         }
-        editor.restoreState()
-        editor.waitForIdle()
-        editor.assertTagExists("edit-loading")
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit-loading").assertExists()
 
         // The contact arrives again; the field rows re-enter composition.
-        editor.runOnIdle {
+        composeRule.runOnIdle {
             existing = contact(id = 4, name = "Alice Smith")
             loading = false
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.assertTagFocused("field-name")
+        composeRule.onNodeWithTag("field-name").assertIsFocused()
     }
 
     @Test
     fun focusReturnsToThePreviouslyFocusedFieldAfterRecreation() {
+        val restorationTester = StateRestorationTester(composeRule)
         var loading by mutableStateOf(true)
         var existing by mutableStateOf<Contact?>(null)
 
-        editor.setContent(preserveInstanceState = true) {
+        restorationTester.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = existing,
@@ -289,36 +310,36 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.runOnIdle {
+        composeRule.runOnIdle {
             existing = contact(id = 4, name = "Alice Smith")
             loading = false
         }
-        editor.waitForIdle()
-        editor.focusTag("field-phone")
-        editor.waitForIdle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-phone").requestFocus()
+        composeRule.waitForIdle()
 
-        editor.runOnIdle {
+        composeRule.runOnIdle {
             existing = null
             loading = true
         }
-        editor.restoreState()
-        editor.waitForIdle()
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
 
-        editor.runOnIdle {
+        composeRule.runOnIdle {
             existing = contact(id = 4, name = "Alice Smith")
             loading = false
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.assertTagFocused("field-phone")
+        composeRule.onNodeWithTag("field-phone").assertIsFocused()
     }
 
     @Test
     fun `a contact with only an email is rejected`() {
         var captured: ContactDraft? = null
-        editor.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = null,
@@ -331,21 +352,24 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.enterTextInTag("field-email", "alice@example.com")
-        editor.keyDownAndUpOnTag("field-email", Key.DirectionCenter)
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("field-email").performTextInput("alice@example.com")
+        composeRule.onNodeWithTag("field-email").performKeyInput {
+            keyDown(Key.DirectionCenter)
+            keyUp(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
 
         assertEquals(null, captured)
-        editor.assertTagExists("edit-screen")
+        composeRule.onNodeWithTag("edit-screen").assertExists()
     }
 
     @Test
     @Config(qualifiers = "w320dp-h240dp")
     fun validationErrorIsDisplayedWhenSavingEmptyNewContact() {
         var captured: ContactDraft? = null
-        editor.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = null,
@@ -361,38 +385,41 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
         // Focus the name field and press done to trigger save on empty form
-        editor.focusTag("field-name")
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("field-name").requestFocus()
+        composeRule.waitForIdle()
 
         // Press done on keyboard to trigger saveNow; with empty form this sets the validation error
-        editor.keyDownAndUpOnTag("field-name", Key.DirectionCenter)
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            keyDown(Key.DirectionCenter)
+            keyUp(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
 
         // The error text should be displayed at the top of the form,
         // visible even with the keyboard open on this small screen
-        editor.assertTagExists("edit-validation-error")
-        editor.assertTagText(
-            "edit-validation-error",
-            "Enter a name or a phone number",
+        composeRule.onNodeWithTag("edit-validation-error").assertExists()
+        composeRule.onNodeWithTag("edit-validation-error").assertTextContains(
+            "Enter a name or a phone number"
         )
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test
     fun backOnComposingNameShowsDiscardDialogAndKeepsEditor() {
         var outerPopped = false
         lateinit var session: ComposingTextInputSession
         lateinit var dispatcher: OnBackPressedDispatcher
 
-        editor.setContent {
+        composeRule.setContent {
             val hostView = LocalView.current
             val inputSession = remember { ComposingTextInputSession(hostView) }
             session = inputSession
             dispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             ContactsTheme {
-                RobotPlatformTextInputOverride(inputSession) {
+                PlatformTextInputMethodTestOverride(inputSession) {
                     // Mirrors ContactsShell: Back only reaches this when the
                     // editor declines to handle it.
                     BackHandler { outerPopped = true }
@@ -408,28 +435,28 @@ class EditScreenTest {
                 }
             }
         }
-        editor.waitForIdle()
-        editor.focusTag("field-name")
-        editor.waitUntil(5_000L) { session.connection != null }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").requestFocus()
+        composeRule.waitUntil(5_000L) { session.connection != null }
 
         // Compose the name and press Back before a recomposition can update
         // the BackHandler; the editor must still see the current draft.
-        editor.runOnUiThread {
+        composeRule.runOnUiThread {
             session.connection!!.setComposingText("Dirty", 1)
             dispatcher.onBackPressed()
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.discardConfirmation().assertExists()
+        composeRule.onNodeWithText("Discard changes?").assertExists()
         assertFalse("Back fell through to the navigator", outerPopped)
-        editor.assertTagExists("edit-screen")
+        composeRule.onNodeWithTag("edit-screen").assertExists()
     }
 
     @Test
     fun liveInFlightExitGuardSuppressesBackHintAndDiscardConfirmation() {
         var saving by mutableStateOf(false)
         var backCalls = 0
-        editor.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = null,
@@ -444,30 +471,30 @@ class EditScreenTest {
                 )
             }
         }
-        editor.enterName("Dirty draft")
-        editor.hints.click(Hint.BACK)
-        editor.discardConfirmation().assertExists()
+        composeRule.onNodeWithTag("field-name").performTextInput("Dirty draft")
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        composeRule.onNodeWithText("Discard changes?").assertExists()
 
-        editor.runOnIdle { saving = true }
-        editor.waitForIdle()
-        editor.discardConfirmation().confirmWithLastText("Discard")
+        composeRule.runOnIdle { saving = true }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Discard").onLast().performClick()
         assertEquals(0, backCalls)
-        editor.discardConfirmation().assertExists()
+        composeRule.onNodeWithText("Discard changes?").assertExists()
 
-        editor.hints.click(Hint.BACK)
+        composeRule.onNodeWithTag("hint-Back").performClick()
         assertEquals(0, backCalls)
-        editor.discardConfirmation().assertExists()
-        editor.assertName("Dirty draft")
+        composeRule.onNodeWithText("Discard changes?").assertExists()
+        composeRule.onNodeWithTag("field-name").assertTextContains("Dirty draft")
 
-        editor.runOnIdle { saving = false }
-        editor.discardConfirmation().confirmWithLastText("Discard")
+        composeRule.runOnIdle { saving = false }
+        composeRule.onAllNodesWithText("Discard").onLast().performClick()
         assertEquals(1, backCalls)
     }
 
     @Test
     fun typingDigitTwoIntoNameFieldLiteralisesAsTwo() {
         var captured: ContactDraft? = null
-        editor.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = null,
@@ -483,16 +510,20 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
-        editor.focusTag("field-name")
-        editor.waitForIdle()
-        editor.pressKeyOnTag("field-name", Key.Two)
-        editor.waitForIdle()
-        editor.assertName("2")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").requestFocus()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            pressKey(Key.Two)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").assertTextContains("2")
 
         // Saving proves the literal digit, not a T9-mapped letter, reached the draft.
-        editor.pressKeyOnTag("field-name", Key.DirectionCenter)
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            pressKey(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
         assertEquals("2", captured?.name)
     }
 
@@ -500,7 +531,7 @@ class EditScreenTest {
     fun `hardware digits dispatched before the IME are inserted literally in every field`() {
         var captured: ContactDraft? = null
         lateinit var root: View
-        editor.setContent {
+        composeRule.setContent {
             root = LocalView.current.rootView
             ContactsTheme {
                 EditScreen(
@@ -517,7 +548,7 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
         // The real device path arrives through the window's pre-IME stage,
         // which runs ahead of the T9 IME. Dispatching there (rather than
@@ -530,9 +561,9 @@ class EditScreenTest {
             "field-note" to "386",
         )
         for ((tag, digits) in digitsByField) {
-            editor.focusTag(tag)
-            editor.waitForIdle()
-            editor.runOnUiThread {
+            composeRule.onNodeWithTag(tag).requestFocus()
+            composeRule.waitForIdle()
+            composeRule.runOnUiThread {
                 for (digit in digits) {
                     val keyCode = KeyEvent.KEYCODE_0 + (digit - '0')
                     val down = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
@@ -544,23 +575,25 @@ class EditScreenTest {
                     assertTrue(root.dispatchKeyEventPreIme(up))
                 }
             }
-            editor.waitForIdle()
+            composeRule.waitForIdle()
         }
 
-        editor.assertName("758")
-        editor.assertPhone("425")
-        editor.assertTagText("field-email", "917")
-        editor.assertTagText("field-note", "386")
+        composeRule.onNodeWithTag("field-name").assertTextContains("758")
+        composeRule.onNodeWithTag("field-phone").assertTextContains("425")
+        composeRule.onNodeWithTag("field-email").assertTextContains("917")
+        composeRule.onNodeWithTag("field-note").assertTextContains("386")
 
-        editor.pressKeyOnTag("field-note", Key.DirectionCenter)
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("field-note").performKeyInput {
+            pressKey(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
         assertEquals("758", captured?.name)
         assertEquals("425", captured?.phone)
         assertEquals("917", captured?.email)
         assertEquals("386", captured?.note)
 
         // Non-digit keys still fall through to the IME.
-        editor.runOnIdle {
+        composeRule.runOnIdle {
             val backspace = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)
             assertFalse(root.dispatchKeyEventPreIme(backspace))
         }
@@ -576,7 +609,7 @@ class EditScreenTest {
             email = "a@b.com",
             note = "old note",
         )
-        editor.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = prefilled,
@@ -592,7 +625,7 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
         val checks = listOf(
             "field-name" to Pair('7', '5'),
@@ -601,18 +634,20 @@ class EditScreenTest {
             "field-note" to Pair('3', '8'),
         )
         for ((tag, digits) in checks) {
-            editor.focusTag(tag)
-            editor.waitForIdle()
+            composeRule.onNodeWithTag(tag).requestFocus()
+            composeRule.waitForIdle()
             assertTrue("controller digit handler must be active for $tag", controller.hasDigitHandler())
-            editor.runOnIdle {
+            composeRule.runOnIdle {
                 assertTrue(controller.handleDigit(digits.first))
                 assertTrue(controller.handleDigit(digits.second))
             }
-            editor.waitForIdle()
+            composeRule.waitForIdle()
         }
 
-        editor.pressKeyOnTag("field-note", Key.DirectionCenter)
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("field-note").performKeyInput {
+            pressKey(Key.DirectionCenter)
+        }
+        composeRule.waitForIdle()
         assertEquals("75", captured?.name)
         assertEquals("42", captured?.phone)
         assertEquals("91", captured?.email)
@@ -622,7 +657,7 @@ class EditScreenTest {
     @Test
     fun restoredDraftSaveDoesNotDiscardDraft() {
         var saveAttempts = 0
-        editor.setContent {
+        composeRule.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = contact(id = 4, name = "Alice Smith"),
@@ -637,19 +672,20 @@ class EditScreenTest {
                 )
             }
         }
-        editor.waitForIdle()
-        editor.clearTextInTag("field-name")
-        editor.enterName("Updated name")
-        editor.assertName("Updated name")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("field-name").performTextClearance()
+        composeRule.onNodeWithTag("field-name").performTextInput("Updated name")
+        composeRule.onNodeWithTag("field-name").assertTextContains("Updated name")
         assertEquals(0, saveAttempts)
-        editor.assertTextExists("Resolving contact. Writes are temporarily unavailable.")
+        composeRule.onNodeWithText("Resolving contact. Writes are temporarily unavailable.").assertExists()
     }
 
     @Test
     fun `restored edit save keeps draft but exposes no save button until lookup resolves`() {
+        val restorationTester = StateRestorationTester(composeRule)
         var restoring by mutableStateOf(true)
         val saved = mutableListOf<ContactDraft>()
-        editor.setContent(preserveInstanceState = true) {
+        restorationTester.setContent {
             ContactsTheme {
                 EditScreen(
                     existing = contact(id = 5, name = "Alice", phone = "0400"),
@@ -663,18 +699,24 @@ class EditScreenTest {
                 )
             }
         }
-        editor.enterName("Restored Alice")
-        editor.restoreState()
+        composeRule.onNodeWithTag("field-name").performTextInput("Restored Alice")
+        restorationTester.emulateSavedInstanceStateRestore()
 
-        editor.assertTagExists("contact-resolving")
-        editor.hints.assertAbsent(Hint.OK)
-        editor.keyDownAndUpOnTag("field-name", androidx.compose.ui.input.key.Key.DirectionCenter)
-        editor.assertName("Restored Alice")
+        composeRule.onNodeWithTag("contact-resolving").assertExists()
+        composeRule.onNodeWithTag("hint-OK").assertDoesNotExist()
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            keyDown(androidx.compose.ui.input.key.Key.DirectionCenter)
+            keyUp(androidx.compose.ui.input.key.Key.DirectionCenter)
+        }
+        composeRule.onNodeWithTag("field-name").assertTextContains("Restored Alice")
         assertEquals("Restored Alice", saved.last().name)
 
-        editor.runOnIdle { restoring = false }
-        editor.hints.assertVisible(Hint.OK)
-        editor.keyDownAndUpOnTag("field-name", androidx.compose.ui.input.key.Key.DirectionCenter)
+        composeRule.runOnIdle { restoring = false }
+        composeRule.onNodeWithTag("hint-OK").assertExists()
+        composeRule.onNodeWithTag("field-name").performKeyInput {
+            keyDown(androidx.compose.ui.input.key.Key.DirectionCenter)
+            keyUp(androidx.compose.ui.input.key.Key.DirectionCenter)
+        }
         assertEquals(2, saved.size)
         assertEquals("Restored Alice", saved.last().name)
     }
@@ -691,8 +733,9 @@ class EditScreenTest {
             }
         }
 
-        editor.setContent {
-            RobotWindowInsetsOverride(
+        composeRule.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.OverriddenWindowInsets(
                     WindowInsetsCompat.Builder()
                         .setInsets(
                             WindowInsetsCompat.Type.ime(),
@@ -700,6 +743,7 @@ class EditScreenTest {
                         )
                         .setVisible(WindowInsetsCompat.Type.ime(), imeVisible)
                         .build(),
+                ),
             ) {
                 CompositionLocalProvider(LocalSoftwareKeyboardController provides fakeKeyboard) {
                     ContactsTheme {
@@ -716,28 +760,28 @@ class EditScreenTest {
                 }
             }
         }
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.assertTagText("hint-Back", "Hide keyboard", substring = true)
-        editor.hints.click(Hint.BACK)
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("hint-Back").assertTextContains("Hide keyboard", substring = true)
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        composeRule.waitForIdle()
         assertEquals(1, hideCalls)
         assertEquals(0, backCalls)
 
-        editor.enterName("Alice")
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("field-name").performTextInput("Alice")
+        composeRule.waitForIdle()
 
-        editor.assertTagText("hint-Back", "Erase", substring = true)
-        editor.hints.click(Hint.BACK)
-        editor.waitForIdle()
+        composeRule.onNodeWithTag("hint-Back").assertTextContains("Erase", substring = true)
+        composeRule.onNodeWithTag("hint-Back").performClick()
+        composeRule.waitForIdle()
 
-        editor.assertName("Alic")
+        composeRule.onNodeWithTag("field-name").assertTextContains("Alic")
         assertEquals(0, backCalls)
 
         imeVisible = false
-        editor.waitForIdle()
+        composeRule.waitForIdle()
 
-        editor.assertTagText("hint-Back", "Discard", substring = true)
+        composeRule.onNodeWithTag("hint-Back").assertTextContains("Discard", substring = true)
     }
 }
 

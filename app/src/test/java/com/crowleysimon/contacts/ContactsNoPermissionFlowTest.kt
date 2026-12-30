@@ -2,20 +2,20 @@ package com.crowleysimon.contacts
 
 import android.Manifest
 import android.app.Application
-import android.provider.Settings
 import android.view.KeyEvent
-import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
-import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
-import com.crowleysimon.contacts.testing.robots.StartedIntentRobot
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
+import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
+import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
 import com.crowleysimon.contacts.ui.FakeContactsRepository
-import com.crowleysimon.contacts.ui.contact
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -38,9 +38,8 @@ class ContactsNoPermissionFlowTest {
     @Inject
     lateinit var repository: FakeContactsRepository
 
-    private val permission get() = robot.permission
     private val home get() = robot.home
-    private val intents get() = StartedIntentRobot { robot.nextStartedActivity() }
+    private val intents get() = robot.intents
 
     @Before
     fun setUp() {
@@ -48,25 +47,27 @@ class ContactsNoPermissionFlowTest {
         repository.seed(
             listOf(ContactFixtures.alice()),
         )
-        permission.awaitTag("permission-screen")
+        robot.waitUntil {
+            robot.composeRule.onAllNodesWithTag("permission-screen").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test
     fun missingReadPermissionShowsPermissionScreenAndStarOpensAppSettings() {
-        permission.assertPermissionScreen()
+        robot.composeRule.onNodeWithText("Contacts access").assertIsDisplayed()
         assertEquals(
             2,
-            permission.textCount("Grant access"),
+            robot.composeRule.onAllNodesWithText("Grant access").fetchSemanticsNodes().size,
         )
-        permission.assertTextDisplayed("Open settings")
+        robot.composeRule.onNodeWithText("Open settings").assertIsDisplayed()
 
-        permission.pressKey(KeyEvent.KEYCODE_STAR)
+        robot.pressKey(KeyEvent.KEYCODE_STAR)
         intents.assertAppSettings(robot.activity.packageName)
     }
 
     @Test
     fun grantingPermissionBeforeResumeTransitionsFromPermissionScreenToHome() {
-        permission.assertPermissionScreen()
+        robot.composeRule.onNodeWithText("Contacts access").assertIsDisplayed()
 
         val app = ApplicationProvider.getApplicationContext<Application>()
         Shadows.shadowOf(app).grantPermissions(
@@ -75,17 +76,17 @@ class ContactsNoPermissionFlowTest {
         )
 
         // Trigger ON_RESUME as happens when returning from Android Settings.
-        permission.moveActivityTo(Lifecycle.State.STARTED)
-        permission.moveActivityTo(Lifecycle.State.RESUMED)
+        robot.moveActivityTo(Lifecycle.State.STARTED)
+        robot.moveActivityTo(Lifecycle.State.RESUMED)
 
-        home.awaitText("Alice Smith", substring = true)
-        home.assertTextDisplayed("1 contacts", substring = true)
+        home.awaitContact("Alice Smith")
+        home.awaitContactCount(1)
     }
 
     @Test
     fun backOnPermissionScreenFinishesActivity() {
-        permission.assertPermissionScreen()
-        permission.pressBack()
+        robot.composeRule.onNodeWithText("Contacts access").assertIsDisplayed()
+        robot.pressBack()
         assertTrue(
             "Back on PermissionScreen must finish MainActivity",
             robot.activity.isFinishing,
