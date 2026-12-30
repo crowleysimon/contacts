@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -287,29 +288,31 @@ fun HomeScreen(
                         },
                 )
 
-                else -> DpadList(
-                    items = visibleContacts,
-                    keyOf = { "${activeTab.name}:${it.id}" },
-                    selectedIndex = selected,
-                    onSelectedIndexChange = setSelected,
-                    onConfirm = { callbacks.onOpen(it.id) },
-                    numberedItems = if (activeTab == HomeTab.Favourites) minOf(visibleContacts.size, 9) else 0,
-                    onHorizontal = { direction ->
-                        switchTab(direction)
-                        true
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    row = { contact, focused ->
-                        ContactRow(
-                            contact = contact,
-                            index = indexById[contact.id] ?: 0,
-                            focused = focused,
-                            onClick = { callbacks.onOpen(contact.id) },
-                            showShortcut = activeTab == HomeTab.Favourites,
-                            showFavouriteMark = activeTab == HomeTab.All,
-                        )
-                    },
-                )
+                else -> key(activeTab) {
+                    DpadList(
+                        items = visibleContacts,
+                        keyOf = { "${activeTab.name}:${it.id}" },
+                        selectedIndex = selected,
+                        onSelectedIndexChange = setSelected,
+                        onConfirm = { callbacks.onOpen(it.id) },
+                        numberedItems = if (activeTab == HomeTab.Favourites) minOf(visibleContacts.size, 9) else 0,
+                        onHorizontal = { direction ->
+                            switchTab(direction)
+                            true
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        row = { contact, focused ->
+                            ContactRow(
+                                contact = contact,
+                                index = indexById[contact.id] ?: 0,
+                                focused = focused,
+                                onClick = { callbacks.onOpen(contact.id) },
+                                showShortcut = activeTab == HomeTab.Favourites,
+                                showFavouriteMark = activeTab == HomeTab.All,
+                            )
+                        },
+                    )
+                }
             }
         }
         SoftkeyBar(

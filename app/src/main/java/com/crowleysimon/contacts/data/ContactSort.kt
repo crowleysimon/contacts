@@ -42,12 +42,12 @@ object ContactSort {
     fun initials(name: String): String {
         val words = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return "?"
-        if (words.size == 1) {
-            return words[0].take(1).uppercase(Locale.getDefault())
+        val letters = words.mapNotNull { word -> word.firstOrNull { it.isLetterOrDigit() } }
+        if (letters.isEmpty()) {
+            // No letters/digits at all (e.g. emoji or punctuation-only names):
+            // fall back to the raw leading character.
+            return words.first().take(1).uppercase(Locale.getDefault())
         }
-        return buildString {
-            append(words.first().take(1))
-            append(words.last().take(1))
-        }.uppercase(Locale.getDefault())
+        return letters.take(2).joinToString("").uppercase(Locale.getDefault())
     }
 }

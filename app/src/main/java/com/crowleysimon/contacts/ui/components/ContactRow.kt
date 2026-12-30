@@ -33,6 +33,9 @@ fun ContactRow(
 ) {
     val colors = FamilyTheme.colors
     val label = contact.displayName.ifBlank { stringResource(R.string.contact_unnamed) }
+    val subtitle = contact.primaryPhone ?: stringResource(R.string.contact_no_phone)
+    val showSubtitle = contact.primaryPhone == null ||
+        !subtitle.trim().equals(contact.displayName.trim(), ignoreCase = true)
     FocusableRow(
         focused = focused,
         shortcutNumber = if (showShortcut) shortcutNumberFor(index) else null,
@@ -67,13 +70,15 @@ fun ContactRow(
                         )
                     }
                 }
-                Text(
-                    text = contact.primaryPhone ?: stringResource(R.string.contact_no_phone),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (focused) colors.textSecondaryFocused else colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (showSubtitle) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (focused) colors.textSecondaryFocused else colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             ContactAvatar(name = label, photoUri = contact.photoUri)
         }

@@ -4,9 +4,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowSize
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -115,6 +117,16 @@ class HomeScreenTest {
         composeRule.onNodeWithText("No phone number").assertIsDisplayed()
         composeRule.onNodeWithText("Zara").assertIsDisplayed()
         composeRule.onNodeWithText("1 Alice").assertDoesNotExist()
+    }
+
+    @Test
+    fun numberOnlyNameEqualToPhoneIsNotRepeatedAsSubtitle() {
+        setScreen(listOf(summary(1, "#111#", "#111#", starred = true)))
+
+        composeRule.onNodeWithText("All").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onAllNodesWithText("#111#").assertCountEquals(1)
     }
 
     @Test
