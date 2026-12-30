@@ -67,6 +67,8 @@ class ContactsActionsAndDeleteFlowTest {
                 contact(id = 3, name = "No Phone Person", phone = ""),
             ),
         )
+        composeRule.awaitText("No favourites yet")
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         composeRule.awaitText("Alice Smith", substring = true)
     }
 
@@ -106,8 +108,7 @@ class ContactsActionsAndDeleteFlowTest {
 
     @Test
     fun favouriteToggleRoundTripReordersHomeList() {
-        // Row 2 is Zara Parker (index 2 after Alice, No Phone Person? Wait: alphabetical: Alice, No Phone Person, Zara).
-        // Select Zara Parker (row index 2).
+        // Alphabetical on All: Alice (0), No Phone Person (1), Zara Parker (2).
         composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
         composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
         composeRule.pressKey(KeyEvent.KEYCODE_STAR)
@@ -115,13 +116,15 @@ class ContactsActionsAndDeleteFlowTest {
         composeRule.awaitText("Add to favourites")
         assertEquals(Screen.Actions(2L), navigator.current)
 
-        // Activate row 0 (Add to favourites) via OK -> pops to Home, Zara now sorts first.
+        // Activate row 0 (Add to favourites) via OK -> pops to Home (All tab).
         composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
         composeRule.awaitText("3 contacts", substring = true)
         assertEquals(Screen.Home, navigator.current)
         assertEquals(2L to true, repository.lastFavorite)
 
-        // Open row 1 (shortcut 1) -> must now be Zara Parker (id = 2).
+        // Switch to Favourites -> Zara Parker appears at speed-dial slot 1.
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        composeRule.awaitText("1 Zara Parker", substring = true)
         composeRule.pressKey(KeyEvent.KEYCODE_1)
         composeRule.awaitText("0400 555 666")
         assertEquals(Screen.Detail(2L), navigator.current)
@@ -133,12 +136,16 @@ class ContactsActionsAndDeleteFlowTest {
         composeRule.awaitText("0400 555 666")
         assertEquals(Screen.Detail(2L), navigator.current)
         assertEquals(2L to false, repository.lastFavorite)
+
+        // Return to Favourites -> Zara is removed and empty state shows cleanly.
+        composeRule.pressBack()
+        composeRule.awaitText("No favourites yet")
     }
 
     @Test
     fun deleteFromDetailActionsCancelKeepsContactAndConfirmPopsToRoot() {
-        // Home -> Detail(1) -> Actions(1)
-        composeRule.pressKey(KeyEvent.KEYCODE_1)
+        // Home (All) -> Detail(1) via OK -> Actions(1) via *.
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
         composeRule.awaitText("0400 111 222")
         composeRule.pressKey(KeyEvent.KEYCODE_STAR)
         composeRule.awaitText("Add to favourites")
@@ -156,7 +163,7 @@ class ContactsActionsAndDeleteFlowTest {
         assertEquals(Screen.Actions(1L), navigator.current)
         assertNull(repository.lastDeletedId)
 
-        // Trigger Delete again and confirm -> popToRoot returns to Home (not Detail(1)).
+        // Trigger Delete again and confirm -> popToRoot returns to Home (All tab, 2 remaining).
         composeRule.pressKey(KeyEvent.KEYCODE_5)
         composeRule.awaitText("Delete contact?")
         composeRule.onNodeWithText("Delete contact").performClick()

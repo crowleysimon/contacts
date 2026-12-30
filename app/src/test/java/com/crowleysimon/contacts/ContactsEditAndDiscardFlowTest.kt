@@ -73,6 +73,8 @@ class ContactsEditAndDiscardFlowTest {
                 ),
             ),
         )
+        composeRule.awaitText("No favourites yet")
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         composeRule.awaitText("Alice Smith", substring = true)
     }
 

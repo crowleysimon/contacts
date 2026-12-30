@@ -1,5 +1,6 @@
 package com.crowleysimon.contacts.ui.screens.home
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,14 +14,23 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,23 +38,28 @@ import com.crowleysimon.contacts.R
 import com.crowleysimon.contacts.ui.ContactsUiState
 import com.crowleysimon.contacts.ui.ContactsViewModel
 import com.crowleysimon.contacts.ui.LocalCanWriteContacts
-import com.crowleysimon.contacts.ui.hasWriteContacts
 import com.crowleysimon.contacts.ui.components.ContactRow
+import com.crowleysimon.contacts.ui.hasWriteContacts
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.EmptyState
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
+import com.crowleysimon.family.ui.components.HomeTabs
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
+import com.crowleysimon.family.ui.icons.FamilyIcons
+
+enum class HomeTab { Favourites, All }
 
 data class HomeCallbacks(
     val onOpen: (Long) -> Unit,
     val onNew: () -> Unit,
     val onActions: (Long) -> Unit,
     val onSearch: () -> Unit,
+    val onDigitSearch: (Char) -> Unit = {},
 )
 
 @Composable
@@ -52,23 +67,52 @@ fun HomeScreen(
     state: ContactsUiState,
     callbacks: HomeCallbacks,
     controller: AppController? = null,
+    initialTab: HomeTab = HomeTab.Favourites,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val contextCanWrite = remember(context) { context.hasWriteContacts() }
     val canWrite = LocalCanWriteContacts.current ?: contextCanWrite
-    var selected by rememberSaveable { mutableIntStateOf(0) }
+
+    var activeTab by rememberSaveable { mutableStateOf(initialTab) }
+    var selectedFavourites by rememberSaveable { mutableIntStateOf(0) }
+    var selectedAll by rememberSaveable { mutableIntStateOf(0) }
+
+    val favourites = remember(state.contacts) { state.favourites }
+    val allAlphabetical = remember(state.contacts) { state.allAlphabetical }
+    val visibleContacts = if (activeTab == HomeTab.Favourites) favourites else allAlphabetical
+    val selected = if (activeTab == HomeTab.Favourites) selectedFavourites else selectedAll
+    val setSelected: (Int) -> Unit = { value ->
+        if (activeTab == HomeTab.Favourites) {
+            selectedFavourites = value
+        } else {
+            selectedAll = value
+        }
+    }
+
     val owner = remember { Any() }
-    val latestContacts by rememberUpdatedState(state.contacts)
+    val emptyFocus = remember { FocusRequester() }
+    val latestVisible by rememberUpdatedState(visibleContacts)
     val latestSelected by rememberUpdatedState(selected)
     val latestCallbacks by rememberUpdatedState(callbacks)
     val latestCanWrite by rememberUpdatedState(canWrite)
-    val indexById = remember(state.contacts) {
-        state.contacts.mapIndexed { index, contact -> contact.id to index }.toMap()
+    val indexById = remember(visibleContacts) {
+        visibleContacts.mapIndexed { index, contact -> contact.id to index }.toMap()
     }
 
-    LaunchedEffect(state.contacts.size) {
-        selected = selected.coerceIn(0, maxOf(0, state.contacts.lastIndex))
+    val switchTab: (Int) -> Unit = { direction ->
+        val count = HomeTab.entries.size
+        activeTab = HomeTab.entries[(activeTab.ordinal + direction + count) % count]
+    }
+
+    LaunchedEffect(activeTab, visibleContacts.size) {
+        setSelected(selected.coerceIn(0, maxOf(0, visibleContacts.lastIndex)))
+    }
+
+    LaunchedEffect(activeTab, visibleContacts.isEmpty(), state.loading, state.error) {
+        if (!state.loading && !state.error && visibleContacts.isEmpty()) {
+            emptyFocus.requestFocus()
+        }
     }
 
     DisposableEffect(controller) {
@@ -81,7 +125,7 @@ fun HomeScreen(
                 }
 
                 HardwareKey.Star -> {
-                    latestContacts.getOrNull(latestSelected)?.let {
+                    latestVisible.getOrNull(latestSelected)?.let {
                         latestCallbacks.onActions(it.id)
                         true
                     } ?: false
@@ -96,10 +140,42 @@ fun HomeScreen(
         onDispose { controller?.clearKeyOverride(owner) }
     }
 
-    Column(modifier = modifier.fillMaxSize().testTag("home-screen")) {
+    // On All, digits 0–9 jump straight into pre-seeded T9 Search; on
+    // Favourites, clear the handler so 1–9 reach DpadList speed-dial slots.
+    DisposableEffect(controller, activeTab) {
+        if (activeTab == HomeTab.All) {
+            controller?.setDigitHandler(owner) { digit ->
+                latestCallbacks.onDigitSearch(digit)
+                true
+            }
+        } else {
+            controller?.clearDigitHandler(owner)
+        }
+        onDispose { controller?.clearDigitHandler(owner) }
+    }
+
+    val subtitle = if (activeTab == HomeTab.Favourites) {
+        pluralStringResource(R.plurals.favourites_subtitle, favourites.size, favourites.size)
+    } else {
+        pluralStringResource(R.plurals.all_contacts_subtitle, allAlphabetical.size, allAlphabetical.size)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("home-screen"),
+    ) {
         ScreenHeader(
             title = stringResource(R.string.title_contacts),
-            subtitle = stringResource(R.string.list_subtitle, state.contacts.size),
+            subtitle = subtitle,
+        )
+        HomeTabs(
+            labels = listOf(
+                stringResource(R.string.tab_favourites),
+                stringResource(R.string.tab_all),
+            ),
+            selectedIndex = activeTab.ordinal,
+            onSelect = { activeTab = HomeTab.entries[it] },
         )
         if (!canWrite) {
             Text(
@@ -107,7 +183,7 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .padding(horizontal = 20.dp, vertical = 4.dp)
+                    .padding(horizontal = 11.dp, vertical = 4.dp)
                     .testTag("home-write-denied"),
             )
         }
@@ -124,7 +200,27 @@ fun HomeScreen(
                 state.error -> EmptyState(
                     title = stringResource(R.string.list_error),
                     subtitle = stringResource(R.string.permission_denied_body),
-                    modifier = Modifier.align(Alignment.Center),
+                    icon = FamilyIcons.Phone,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .focusRequester(emptyFocus)
+                        .focusable()
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionLeft -> {
+                                    switchTab(-1)
+                                    true
+                                }
+
+                                Key.DirectionRight -> {
+                                    switchTab(1)
+                                    true
+                                }
+
+                                else -> false
+                            }
+                        },
                 )
 
                 state.contacts.isEmpty() -> EmptyState(
@@ -136,16 +232,72 @@ fun HomeScreen(
                             R.string.list_empty_subtitle_read_only
                         },
                     ),
-                    modifier = Modifier.align(Alignment.Center),
+                    icon = FamilyIcons.Phone,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .focusRequester(emptyFocus)
+                        .focusable()
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionLeft -> {
+                                    switchTab(-1)
+                                    true
+                                }
+
+                                Key.DirectionRight -> {
+                                    switchTab(1)
+                                    true
+                                }
+
+                                else -> false
+                            }
+                        },
+                )
+
+                activeTab == HomeTab.Favourites && favourites.isEmpty() -> EmptyState(
+                    title = stringResource(R.string.favourites_empty_title),
+                    subtitle = stringResource(
+                        if (canWrite) {
+                            R.string.favourites_empty_subtitle
+                        } else {
+                            R.string.favourites_empty_subtitle_read_only
+                        },
+                    ),
+                    icon = FamilyIcons.StarOutline,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .focusRequester(emptyFocus)
+                        .focusable()
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionLeft -> {
+                                    switchTab(-1)
+                                    true
+                                }
+
+                                Key.DirectionRight -> {
+                                    switchTab(1)
+                                    true
+                                }
+
+                                else -> false
+                            }
+                        },
                 )
 
                 else -> DpadList(
-                    items = state.contacts,
-                    keyOf = { it.id },
+                    items = visibleContacts,
+                    keyOf = { "${activeTab.name}:${it.id}" },
                     selectedIndex = selected,
-                    onSelectedIndexChange = { selected = it },
+                    onSelectedIndexChange = setSelected,
                     onConfirm = { callbacks.onOpen(it.id) },
-                    numberedItems = minOf(state.contacts.size, 9),
+                    numberedItems = if (activeTab == HomeTab.Favourites) minOf(visibleContacts.size, 9) else 0,
+                    onHorizontal = { direction ->
+                        switchTab(direction)
+                        true
+                    },
                     modifier = Modifier.fillMaxSize(),
                     row = { contact, focused ->
                         ContactRow(
@@ -153,31 +305,33 @@ fun HomeScreen(
                             index = indexById[contact.id] ?: 0,
                             focused = focused,
                             onClick = { callbacks.onOpen(contact.id) },
+                            showShortcut = activeTab == HomeTab.Favourites,
+                            showFavouriteMark = activeTab == HomeTab.All,
                         )
                     },
                 )
             }
         }
-        HintBar(
-            hints = buildList {
-                if (canWrite) {
-                    add(Hint("Call", stringResource(R.string.hint_new), callbacks.onNew))
-                }
-                if (state.contacts.isNotEmpty()) {
-                    add(
-                        Hint(
-                            "*",
-                            stringResource(R.string.hint_actions),
-                            {
-                                state.contacts.getOrNull(selected)?.let { c ->
-                                    callbacks.onActions(c.id)
-                                }
-                            },
-                        ),
-                    )
-                }
-                add(Hint("#", stringResource(R.string.hint_search), callbacks.onSearch))
+        SoftkeyBar(
+            left = if (canWrite) {
+                Softkey("Call", stringResource(R.string.hint_new), callbacks.onNew)
+            } else {
+                null
             },
+            center = if (visibleContacts.isNotEmpty()) {
+                Softkey(
+                    "*",
+                    stringResource(R.string.hint_actions),
+                    {
+                        visibleContacts.getOrNull(selected)?.let { c ->
+                            callbacks.onActions(c.id)
+                        }
+                    },
+                )
+            } else {
+                null
+            },
+            right = Softkey("#", stringResource(R.string.hint_search), callbacks.onSearch),
         )
     }
 }
@@ -196,6 +350,10 @@ fun HomeRoute(
             onNew = { navigator.push(Screen.Edit(null)) },
             onActions = { navigator.push(Screen.Actions(it)) },
             onSearch = { navigator.push(Screen.Search) },
+            onDigitSearch = { digit ->
+                viewModel.setQuery(digit.toString())
+                navigator.push(Screen.Search)
+            },
         ),
         controller = controller,
     )

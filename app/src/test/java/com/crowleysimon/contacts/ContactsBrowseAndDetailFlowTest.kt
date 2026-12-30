@@ -65,9 +65,9 @@ class ContactsBrowseAndDetailFlowTest {
         hiltRule.inject()
         repository.seed(
             listOf(
-                contact(id = 1, name = "Alice Smith", phone = "0400 111 222", email = "alice@example.com", note = "Call after lunch"),
-                contact(id = 2, name = "Bob Jones", phone = "0400 333 444"),
-                contact(id = 3, name = "Multi Account", phone = "0420 861 557", email = "same@example.com", note = "Synced from Google and WhatsApp").copy(
+                contact(id = 1, name = "Alice Smith", phone = "0400 111 222", email = "alice@example.com", note = "Call after lunch", starred = true),
+                contact(id = 2, name = "Bob Jones", phone = "0400 333 444", starred = true),
+                contact(id = 3, name = "Multi Account", phone = "0420 861 557", email = "same@example.com", note = "Synced from Google and WhatsApp", starred = true).copy(
                     phones = listOf(
                         PhoneNumber("0420 861 557", ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, true),
                         PhoneNumber("0420 861 557", ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, false),

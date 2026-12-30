@@ -91,8 +91,10 @@ class ContactsNoPermissionFlowTest {
         composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
 
+        composeRule.awaitText("No favourites yet")
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         composeRule.awaitText("Alice Smith", substring = true)
-        composeRule.onNodeWithText("1 contacts", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("1 contact", substring = true).assertIsDisplayed()
     }
 
     @Test

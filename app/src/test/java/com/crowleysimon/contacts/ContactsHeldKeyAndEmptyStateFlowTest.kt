@@ -59,7 +59,7 @@ class ContactsHeldKeyAndEmptyStateFlowTest {
     fun setUp() {
         hiltRule.inject()
         repository.seed(
-            listOf(contact(id = 1, name = "Alice Smith", phone = "0400 111 222")),
+            listOf(contact(id = 1, name = "Alice Smith", phone = "0400 111 222", starred = true)),
         )
         composeRule.awaitText("Alice Smith", substring = true)
     }
@@ -76,7 +76,7 @@ class ContactsHeldKeyAndEmptyStateFlowTest {
 
         // Held * stream -> single Actions screen.
         composeRule.holdKey(KeyEvent.KEYCODE_STAR, repeats = 3)
-        composeRule.awaitText("Add to favourites")
+        composeRule.awaitText("Remove from favourites")
         assertEquals(Screen.Actions(1L), navigator.current)
         composeRule.pressBack()
         composeRule.awaitText("Alice Smith", substring = true)

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.crowleysimon.contacts.data.Contact
 import com.crowleysimon.contacts.data.ContactDraft
 import com.crowleysimon.contacts.data.ContactSearch
+import com.crowleysimon.contacts.data.ContactSort
 import com.crowleysimon.contacts.data.ContactSummary
 import com.crowleysimon.contacts.data.ContactsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,7 +27,13 @@ data class ContactsUiState(
     val contacts: List<ContactSummary> = emptyList(),
     val loading: Boolean = false,
     val error: Boolean = false,
-)
+) {
+    val favourites: List<ContactSummary>
+        get() = ContactSort.sortedAlphabetical(contacts.filter { it.starred })
+
+    val allAlphabetical: List<ContactSummary>
+        get() = ContactSort.sortedAlphabetical(contacts)
+}
 
 sealed interface ContactUiState {
     data object Loading : ContactUiState

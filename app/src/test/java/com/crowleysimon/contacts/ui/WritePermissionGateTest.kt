@@ -22,6 +22,7 @@ import com.crowleysimon.contacts.ui.nav.Screen
 import com.crowleysimon.contacts.ui.screens.edit.EditScreen
 import com.crowleysimon.contacts.ui.screens.home.HomeCallbacks
 import com.crowleysimon.contacts.ui.screens.home.HomeScreen
+import com.crowleysimon.contacts.ui.screens.home.HomeTab
 import com.crowleysimon.contacts.ui.theme.ContactsTheme
 import org.junit.Before
 import org.junit.Rule
@@ -74,6 +75,7 @@ class WritePermissionGateTest {
                                     onSearch = {},
                                 ),
                                 controller = controller,
+                                initialTab = HomeTab.All,
                             )
                         }
                         Box(modifier = Modifier.weight(1f).fillMaxSize()) {

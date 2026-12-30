@@ -68,6 +68,7 @@ class ContactsDetailIntentsAndNavigationFlowTest {
                     phone = "0400 111 222",
                     email = "alice@example.com",
                     note = "Call after lunch",
+                    starred = true,
                 ).copy(
                     phones = listOf(
                         PhoneNumber("0400 111 222", ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE, null, true),
@@ -92,6 +93,7 @@ class ContactsDetailIntentsAndNavigationFlowTest {
                     phone = "",
                     email = "",
                     note = "",
+                    starred = true,
                 ).copy(accountLabels = emptyList()),
             ),
         )
@@ -100,26 +102,27 @@ class ContactsDetailIntentsAndNavigationFlowTest {
 
     @Test
     fun homeOrdersFavouritesFirstAndDpadNavigatesToSecondRowDetail() {
-        // Starred contact Zara Star sorts ahead of Alice Smith.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.awaitText("0400 777 888")
-        assertEquals(Screen.Detail(2L), navigator.current)
-
-        composeRule.pressBack()
-        composeRule.awaitText("Alice Smith", substring = true)
-        assertEquals(Screen.Home, navigator.current)
-
-        // Move Down to row 2 (Alice Smith) and open Detail with OK.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        // Alphabetical on Favourites: Alice Smith (1), No Details Contact (2), Zara Star (3).
         composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
         composeRule.awaitText("42 Wallaby Way, Sydney")
         assertEquals(Screen.Detail(1L), navigator.current)
+
+        composeRule.pressBack()
+        composeRule.awaitText("No Details Contact", substring = true)
+        assertEquals(Screen.Home, navigator.current)
+
+        // Move Down to row 3 (Zara Star) and open Detail with OK.
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.awaitText("0400 777 888")
+        assertEquals(Screen.Detail(2L), navigator.current)
     }
 
     @Test
     fun detailShortcutsAndDpadDispatchDialEmailAndMapIntents() {
-        // Row 2 on Home is Alice Smith (id = 1).
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
+        // Row 1 on Favourites is Alice Smith (id = 1).
+        composeRule.pressKey(KeyEvent.KEYCODE_1)
         composeRule.awaitText("42 Wallaby Way, Sydney")
         assertEquals(Screen.Detail(1L), navigator.current)
 
@@ -163,8 +166,8 @@ class ContactsDetailIntentsAndNavigationFlowTest {
 
     @Test
     fun contactWithNoDetailsShowsEmptyStateAndCallKeyIsInert() {
-        // Row 3 on Home is No Details Contact (id = 3).
-        composeRule.pressKey(KeyEvent.KEYCODE_3)
+        // Row 2 on Favourites is No Details Contact (id = 3).
+        composeRule.pressKey(KeyEvent.KEYCODE_2)
         composeRule.awaitText("No phone number")
         assertEquals(Screen.Detail(3L), navigator.current)
 
@@ -182,7 +185,7 @@ class ContactsDetailIntentsAndNavigationFlowTest {
 
     @Test
     fun externalDeletionWhileViewingDetailShowsMissingStateAndBackReturnsHome() {
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
+        composeRule.pressKey(KeyEvent.KEYCODE_1)
         composeRule.awaitText("42 Wallaby Way, Sydney")
         assertEquals(Screen.Detail(1L), navigator.current)
 
@@ -206,13 +209,13 @@ class ContactsDetailIntentsAndNavigationFlowTest {
     @Test
     fun multiScreenBackStackDetailActionsEditUnwindsCleanly() {
         // Home -> Detail(1)
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
+        composeRule.pressKey(KeyEvent.KEYCODE_1)
         composeRule.awaitText("42 Wallaby Way, Sydney")
         assertEquals(Screen.Detail(1L), navigator.current)
 
         // Detail(1) -> Actions(1) via *
         composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
+        composeRule.awaitText("Remove from favourites")
         assertEquals(Screen.Actions(1L), navigator.current)
 
         // Actions(1) -> Edit(1) via shortcut 4 (Favorite, Call, Message, Edit)
@@ -222,7 +225,7 @@ class ContactsDetailIntentsAndNavigationFlowTest {
 
         // Unwind: Edit(1) -> Actions(1) -> Detail(1) -> Home
         composeRule.pressBack()
-        composeRule.awaitText("Add to favourites")
+        composeRule.awaitText("Remove from favourites")
         assertEquals(Screen.Actions(1L), navigator.current)
 
         composeRule.pressBack()

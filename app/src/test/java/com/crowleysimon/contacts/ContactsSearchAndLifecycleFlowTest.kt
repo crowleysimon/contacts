@@ -60,8 +60,8 @@ class ContactsSearchAndLifecycleFlowTest {
         hiltRule.inject()
         repository.seed(
             listOf(
-                contact(id = 1, name = "Alice Smith", phone = "0400 111 222"),
-                contact(id = 2, name = "Zoe Parker", phone = "0499 888 777"),
+                contact(id = 1, name = "Alice Smith", phone = "0400 111 222", starred = true),
+                contact(id = 2, name = "Zoe Parker", phone = "0499 888 777", starred = true),
             ),
         )
         composeRule.waitForIdle()

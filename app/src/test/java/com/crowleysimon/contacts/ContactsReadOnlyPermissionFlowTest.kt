@@ -55,7 +55,7 @@ class ContactsReadOnlyPermissionFlowTest {
     fun setUp() {
         hiltRule.inject()
         repository.seed(
-            listOf(contact(id = 1, name = "Alice Smith", phone = "0400 111 222")),
+            listOf(contact(id = 1, name = "Alice Smith", phone = "0400 111 222", starred = true)),
         )
         composeRule.awaitText("Alice Smith", substring = true)
     }

@@ -1,5 +1,6 @@
 package com.crowleysimon.contacts.data
 
+import com.crowleysimon.contacts.ui.ContactsUiState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -47,5 +48,22 @@ class ContactSortTest {
         assertEquals("A", ContactSort.initials("Alice"))
         assertEquals("?", ContactSort.initials("   "))
         assertEquals("J", ContactSort.initials("  José "))
+    }
+
+    @Test
+    fun `sortedAlphabetical ignores starred flag and orders purely by display name`() {
+        val input = listOf(
+            summary(1, "Zara", starred = true),
+            summary(2, "Alice", starred = false),
+            summary(3, "Élodie", starred = false),
+            summary(4, "", starred = true),
+        )
+        assertEquals(
+            listOf(2L, 3L, 1L, 4L),
+            ContactSort.sortedAlphabetical(input).map { it.id },
+        )
+        val uiState = ContactsUiState(contacts = input)
+        assertEquals(listOf(1L, 4L), uiState.favourites.map { it.id })
+        assertEquals(listOf(2L, 3L, 1L, 4L), uiState.allAlphabetical.map { it.id })
     }
 }

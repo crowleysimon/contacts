@@ -64,6 +64,8 @@ class ContactsSearchKeypadFlowTest {
                 contact(id = 3, name = "Zoe Parker", phone = "0499 888 777"),
             ),
         )
+        composeRule.awaitText("No favourites yet")
+        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
         composeRule.awaitText("Alice Smith", substring = true)
     }
 

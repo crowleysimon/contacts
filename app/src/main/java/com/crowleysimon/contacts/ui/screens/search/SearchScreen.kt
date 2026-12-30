@@ -56,9 +56,9 @@ import com.crowleysimon.contacts.ui.nav.Screen
 import com.crowleysimon.contacts.ui.components.literalDigitChar
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.EmptyState
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
 import com.crowleysimon.family.ui.input.isInitialPress
 
 data class SearchCallbacks(
@@ -319,53 +319,38 @@ fun SearchScreen(
             }
         }
 
-        HintBar(
-            hints = if (fieldFocused || !resultsFocused) {
-                buildList {
-                    add(Hint("▼", stringResource(R.string.hint_results), ::moveToResults))
-                    if (fieldValue.text.isNotEmpty()) {
-                        add(
-                            Hint(
-                                "Back",
-                                stringResource(R.string.hint_erase),
-                                { replaceQuery(fieldValue.text.dropLast(1)) },
-                            ),
-                        )
-                    }
-                }
-            } else {
-                buildList {
-                    if (selectedResult != null) {
-                        add(
-                            Hint(
-                                "OK",
-                                stringResource(R.string.hint_open),
-                                { callbacks.onOpen(selectedResult.id) },
-                            ),
-                        )
-                    }
-                    if (selectedPhone != null) {
-                        add(
-                            Hint(
-                                "Call",
-                                stringResource(R.string.hint_dial),
-                                { ContactIntents.dial(context, selectedPhone) },
-                            ),
-                        )
-                    }
-                    if (selectedResult != null) {
-                        add(
-                            Hint(
-                                "*",
-                                stringResource(R.string.hint_actions),
-                                { callbacks.onActions(selectedResult.id) },
-                            ),
-                        )
-                    }
-                    add(Hint("Back", stringResource(R.string.hint_field), ::moveToField))
-                }
-            },
-        )
+        if (fieldFocused || !resultsFocused) {
+            SoftkeyBar(
+                left = Softkey("▼", stringResource(R.string.hint_results), ::moveToResults),
+                right = if (fieldValue.text.isNotEmpty()) {
+                    Softkey(
+                        "Back",
+                        stringResource(R.string.hint_erase),
+                        { replaceQuery(fieldValue.text.dropLast(1)) },
+                    )
+                } else {
+                    null
+                },
+            )
+        } else {
+            SoftkeyBar(
+                left = selectedPhone?.let { phone ->
+                    Softkey(
+                        "Call",
+                        stringResource(R.string.hint_dial),
+                        { ContactIntents.dial(context, phone) },
+                    )
+                },
+                center = selectedResult?.let { result ->
+                    Softkey(
+                        "*",
+                        stringResource(R.string.hint_actions),
+                        { callbacks.onActions(result.id) },
+                    )
+                },
+                right = Softkey("Back", stringResource(R.string.hint_field), ::moveToField),
+            )
+        }
     }
 }
 

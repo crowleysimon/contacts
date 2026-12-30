@@ -63,8 +63,8 @@ class ContactsCreateEditDeleteFlowTest {
         hiltRule.inject()
         repository.seed(
             listOf(
-                contact(id = 1, name = "Alice Smith", phone = "0400 111 222"),
-                contact(id = 2, name = "Read Only Contact", phone = "0400 999 000", readOnly = true),
+                contact(id = 1, name = "Alice Smith", phone = "0400 111 222", starred = true),
+                contact(id = 2, name = "Read Only Contact", phone = "0400 999 000", readOnly = true, starred = true),
             ),
         )
         composeRule.waitForIdle()
@@ -111,12 +111,13 @@ class ContactsCreateEditDeleteFlowTest {
         press(KeyEvent.KEYCODE_STAR)
         assertEquals(Screen.Actions(1L), navigator.current)
 
-        // Shortcut 1 toggles favorite.
+        // Shortcut 1 toggles favorite (Alice starts starred on Favourites).
         press(KeyEvent.KEYCODE_1)
-        assertEquals(1L to true, repository.lastFavorite)
+        assertEquals(1L to false, repository.lastFavorite)
 
-        // Reopen Actions if popped, then delete via shortcut 5 -> ConfirmDialog.
+        // Alice moved off Favourites to All; switch to All to reopen her Actions.
         if (navigator.current != Screen.Actions(1L)) {
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
             press(KeyEvent.KEYCODE_STAR)
         }
         composeRule.onNodeWithText("Delete", substring = true).performClick()
