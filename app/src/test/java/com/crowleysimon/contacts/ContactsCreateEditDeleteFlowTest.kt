@@ -51,8 +51,8 @@ class ContactsCreateEditDeleteFlowTest {
         contactsFlow.inject()
         repository.seed(
             listOf(
-                ContactFixtures.alice(),
-                ContactFixtures.readOnlyContact(),
+                ContactFixtures.alice().copy(starred = true),
+                ContactFixtures.readOnlyContact().copy(starred = true),
             ),
         )
         robot.waitForIdle()
@@ -87,12 +87,13 @@ class ContactsCreateEditDeleteFlowTest {
         home.openActions()
         assertEquals(Screen.Actions(1L), navigator.current)
 
-        // Shortcut 1 toggles favorite.
+        // Shortcut 1 toggles favorite (Alice starts starred on Favourites).
         robot.pressKey(KeyEvent.KEYCODE_1)
-        assertEquals(1L to true, repository.lastFavorite)
+        assertEquals(1L to false, repository.lastFavorite)
 
-        // Reopen Actions if popped, then delete via shortcut 5 -> ConfirmDialog.
+        // Alice moved off Favourites to All; switch to All to reopen her Actions.
         if (navigator.current != Screen.Actions(1L)) {
+            home.switchToAllTab()
             home.openActions()
         }
         robot.composeRule.onNodeWithText("Delete", substring = true).performClick()

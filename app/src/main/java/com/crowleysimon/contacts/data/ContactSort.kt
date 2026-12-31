@@ -4,8 +4,9 @@ import java.text.Normalizer
 import java.util.Locale
 
 /**
- * Pure contact ordering: favourites first, then a case/accent-insensitive
- * display name, with unnamed contacts last and the raw name as the tie-break.
+ * Pure contact ordering: [sorted] puts favourites first (legacy default);
+ * [sortedAlphabetical] orders purely by display name (used by the `All` tab
+ * and `Favourites` tab).
  */
 object ContactSort {
     private val accents = Regex("\\p{M}+")
@@ -15,8 +16,7 @@ object ContactSort {
             .replace(accents, "")
             .lowercase(Locale.ROOT)
 
-    fun compare(a: ContactSummary, b: ContactSummary): Int {
-        if (a.starred != b.starred) return if (a.starred) -1 else 1
+    fun compareAlphabetical(a: ContactSummary, b: ContactSummary): Int {
         val aKey = sortKey(a.displayName)
         val bKey = sortKey(b.displayName)
         val aBlank = aKey.isEmpty()
@@ -27,19 +27,27 @@ object ContactSort {
         return a.displayName.compareTo(b.displayName, ignoreCase = true)
     }
 
+    fun compare(a: ContactSummary, b: ContactSummary): Int {
+        if (a.starred != b.starred) return if (a.starred) -1 else 1
+        return compareAlphabetical(a, b)
+    }
+
     fun sorted(contacts: List<ContactSummary>): List<ContactSummary> =
         contacts.sortedWith(::compare)
+
+    fun sortedAlphabetical(contacts: List<ContactSummary>): List<ContactSummary> =
+        contacts.sortedWith(::compareAlphabetical)
 
     /** Up to two letters/digits for the fallback avatar. */
     fun initials(name: String): String {
         val words = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return "?"
-        if (words.size == 1) {
-            return words[0].take(1).uppercase(Locale.getDefault())
+        val letters = words.mapNotNull { word -> word.firstOrNull { it.isLetterOrDigit() } }
+        if (letters.isEmpty()) {
+            // No letters/digits at all (e.g. emoji or punctuation-only names):
+            // fall back to the raw leading character.
+            return words.first().take(1).uppercase(Locale.getDefault())
         }
-        return buildString {
-            append(words.first().take(1))
-            append(words.last().take(1))
-        }.uppercase(Locale.getDefault())
+        return letters.take(2).joinToString("").uppercase(Locale.getDefault())
     }
 }

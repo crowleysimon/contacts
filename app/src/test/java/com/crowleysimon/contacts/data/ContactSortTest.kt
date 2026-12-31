@@ -1,5 +1,6 @@
 package com.crowleysimon.contacts.data
 
+import com.crowleysimon.contacts.ui.ContactsUiState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -42,10 +43,31 @@ class ContactSortTest {
     }
 
     @Test
-    fun `initials use the first and last word`() {
+    fun `initials use the first two words and skip punctuation`() {
         assertEquals("AB", ContactSort.initials("Alice Bob"))
         assertEquals("A", ContactSort.initials("Alice"))
         assertEquals("?", ContactSort.initials("   "))
         assertEquals("J", ContactSort.initials("  José "))
+        assertEquals("SA", ContactSort.initials("(Someone) At Stroud"))
+        assertEquals("AG", ContactSort.initials("Adam Grabish (Affix)"))
+        assertEquals("1", ContactSort.initials("#111#"))
+        assertEquals("#", ContactSort.initials("###"))
+    }
+
+    @Test
+    fun `sortedAlphabetical ignores starred flag and orders purely by display name`() {
+        val input = listOf(
+            summary(1, "Zara", starred = true),
+            summary(2, "Alice", starred = false),
+            summary(3, "Élodie", starred = false),
+            summary(4, "", starred = true),
+        )
+        assertEquals(
+            listOf(2L, 3L, 1L, 4L),
+            ContactSort.sortedAlphabetical(input).map { it.id },
+        )
+        val uiState = ContactsUiState(contacts = input)
+        assertEquals(listOf(1L, 4L), uiState.favourites.map { it.id })
+        assertEquals(listOf(2L, 3L, 1L, 4L), uiState.allAlphabetical.map { it.id })
     }
 }

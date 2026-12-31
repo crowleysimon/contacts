@@ -79,6 +79,8 @@ class ContactsNoPermissionFlowTest {
         robot.moveActivityTo(Lifecycle.State.STARTED)
         robot.moveActivityTo(Lifecycle.State.RESUMED)
 
+        home.awaitNoFavourites()
+        home.switchToAllTab()
         home.awaitContact("Alice Smith")
         home.awaitContactCount(1)
     }

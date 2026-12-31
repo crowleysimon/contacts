@@ -6,15 +6,15 @@ import androidx.compose.ui.graphics.Color
 import com.crowleysimon.family.ui.theme.FamilyAccent
 import com.crowleysimon.family.ui.theme.FamilyTheme
 
-/** Mint accent from the shared icon kit (#6FD6C2). */
+/** Calibrated teal accent for `family-ui` v2 (spec §4.2). */
 val ContactsAccent = FamilyAccent(
-    lightPrimary = Color(0xFF007567),
+    lightPrimary = Color(0xFF0D7A6B),
     lightOnPrimary = Color(0xFFFFFFFF),
-    lightPrimaryContainer = Color(0xFFCFEFE9),
-    lightOnPrimaryContainer = Color(0xFF00332C),
-    darkPrimary = Color(0xFF6FD6C2),
-    darkOnPrimary = Color(0xFF002620),
-    darkPrimaryContainer = Color(0xFF0D3D35),
+    lightPrimaryContainer = Color(0xFFE4F6F3),
+    lightOnPrimaryContainer = Color(0xFF04332C),
+    darkPrimary = Color(0xFF56D4BE),
+    darkOnPrimary = Color(0xFF041A16),
+    darkPrimaryContainer = Color(0xFF0D2622),
     darkOnPrimaryContainer = Color(0xFFB8F2E6),
 )
 

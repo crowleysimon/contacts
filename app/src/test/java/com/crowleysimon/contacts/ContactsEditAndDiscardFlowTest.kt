@@ -57,6 +57,8 @@ class ContactsEditAndDiscardFlowTest {
                 ),
             ),
         )
+        home.awaitNoFavourites()
+        home.switchToAllTab()
         home.awaitContact("Alice Smith")
     }
 

@@ -51,9 +51,9 @@ class ContactsBrowseAndDetailFlowTest {
                 ContactFixtures.alice(
                     email = "alice@example.com",
                     note = "Call after lunch",
-                ),
-                ContactFixtures.bob(),
-                ContactFixtures.multiAccount(),
+                ).copy(starred = true),
+                ContactFixtures.bob().copy(starred = true),
+                ContactFixtures.multiAccount().copy(starred = true),
             ),
         )
         robot.waitForIdle()

@@ -9,7 +9,20 @@
     <string name="title_actions">Actions</string>
 
     <!-- List -->
+    <string name="tab_favourites">Favourites</string>
+    <string name="tab_all">All</string>
     <string name="list_subtitle">%1$d contacts</string>
+    <plurals name="favourites_subtitle">
+        <item quantity="one">%d favourite</item>
+        <item quantity="other">%d favourites</item>
+    </plurals>
+    <plurals name="all_contacts_subtitle">
+        <item quantity="one">%d contact</item>
+        <item quantity="other">%d contacts</item>
+    </plurals>
+    <string name="favourites_empty_title">No favourites yet</string>
+    <string name="favourites_empty_subtitle">Press → for all contacts, or star one from Actions</string>
+    <string name="favourites_empty_subtitle_read_only">Press → for all contacts</string>
     <string name="list_empty_title">No contacts yet</string>
     <string name="list_empty_subtitle">Press Call to add one, or # to search</string>
     <string name="list_empty_subtitle_read_only">Press # to search</string>

@@ -41,7 +41,20 @@ private fun ContactsAppRobot.awaitNodeWithTag(tag: String) {
 class HomeRobot(private val app: ContactsAppRobot) {
     fun awaitContact(name: String) = app.awaitNodeWithText(name, substring = true)
 
-    fun awaitContactCount(count: Int) = app.awaitNodeWithText("$count contacts", substring = true)
+    fun awaitNoFavourites() = app.awaitNodeWithText("No favourites yet")
+
+    fun switchToAllTab() {
+        app.pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+    }
+
+    fun switchToFavouritesTab() {
+        app.pressKey(KeyEvent.KEYCODE_DPAD_LEFT)
+    }
+
+    fun awaitContactCount(count: Int) {
+        val label = if (count == 1) "1 contact" else "$count contacts"
+        app.awaitNodeWithText(label, substring = true)
+    }
 
     fun awaitEmpty(readOnly: Boolean = false) {
         app.awaitNodeWithText("No contacts yet")

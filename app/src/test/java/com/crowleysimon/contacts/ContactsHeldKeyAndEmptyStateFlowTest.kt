@@ -49,7 +49,7 @@ class ContactsHeldKeyAndEmptyStateFlowTest {
     fun setUp() {
         contactsFlow.inject()
         repository.seed(
-            listOf(ContactFixtures.alice()),
+            listOf(ContactFixtures.alice().copy(starred = true)),
         )
         home.awaitContact("Alice Smith")
     }
@@ -66,7 +66,7 @@ class ContactsHeldKeyAndEmptyStateFlowTest {
 
         // Held * stream -> single Actions screen.
         robot.holdKey(KeyEvent.KEYCODE_STAR, repeats = 3)
-        actions.awaitFavoriteAction()
+        actions.awaitFavoriteAction(favorited = true)
         assertEquals(Screen.Actions(1L), navigator.current)
         robot.pressBack()
         home.awaitContact("Alice Smith")

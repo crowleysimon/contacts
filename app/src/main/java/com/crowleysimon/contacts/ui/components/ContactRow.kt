@@ -19,20 +19,27 @@ import com.crowleysimon.family.ui.components.FocusableRow
 import com.crowleysimon.family.ui.icons.FamilyIcons
 import com.crowleysimon.family.ui.input.numberedSemantics
 import com.crowleysimon.family.ui.input.shortcutNumberFor
+import com.crowleysimon.family.ui.theme.FamilyTheme
 
-/** One contact list row, shared by Home and Search. */
+/** One contact list row, shared by Home (`Favourites` / `All`) and Search. */
 @Composable
 fun ContactRow(
     contact: ContactSummary,
     index: Int,
     focused: Boolean,
     onClick: () -> Unit,
+    showShortcut: Boolean = true,
+    showFavouriteMark: Boolean = true,
 ) {
+    val colors = FamilyTheme.colors
     val label = contact.displayName.ifBlank { stringResource(R.string.contact_unnamed) }
+    val subtitle = contact.primaryPhone ?: stringResource(R.string.contact_no_phone)
+    val showSubtitle = contact.primaryPhone == null ||
+        !subtitle.trim().equals(contact.displayName.trim(), ignoreCase = true)
     FocusableRow(
         focused = focused,
-        shortcutNumber = shortcutNumberFor(index),
-        hideShortcutSemantics = true,
+        shortcutNumber = if (showShortcut) shortcutNumberFor(index) else null,
+        hideShortcutSemantics = showShortcut,
         onClick = onClick,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -44,32 +51,34 @@ fun ContactRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .numberedSemantics(index, label),
+                            .then(if (showShortcut) Modifier.numberedSemantics(index, label) else Modifier),
                     )
-                    if (contact.starred) {
+                    if (showFavouriteMark && contact.starred) {
                         Icon(
                             imageVector = FamilyIcons.Star,
                             contentDescription = stringResource(R.string.favourite_mark),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = colors.accent,
                             modifier = Modifier
                                 .padding(start = 6.dp)
-                                .size(16.dp),
+                                .size(14.dp),
                         )
                     }
                 }
-                Text(
-                    text = contact.primaryPhone ?: stringResource(R.string.contact_no_phone),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (showSubtitle) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (focused) colors.textSecondaryFocused else colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             ContactAvatar(name = label, photoUri = contact.photoUri)
         }

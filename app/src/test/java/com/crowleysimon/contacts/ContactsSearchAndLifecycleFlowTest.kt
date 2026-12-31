@@ -47,8 +47,8 @@ class ContactsSearchAndLifecycleFlowTest {
         contactsFlow.inject()
         repository.seed(
             listOf(
-                ContactFixtures.alice(),
-                ContactFixtures.zoe(),
+                ContactFixtures.alice().copy(starred = true),
+                ContactFixtures.zoe().copy(starred = true),
             ),
         )
         robot.waitForIdle()

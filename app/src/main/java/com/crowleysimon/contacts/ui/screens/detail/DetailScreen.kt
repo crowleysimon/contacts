@@ -1,7 +1,9 @@
 package com.crowleysimon.contacts.ui.screens.detail
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,6 +35,7 @@ import com.crowleysimon.contacts.data.PhoneNumber
 import com.crowleysimon.contacts.ui.ContactIntents
 import com.crowleysimon.contacts.ui.ContactUiState
 import com.crowleysimon.contacts.ui.ContactsViewModel
+import com.crowleysimon.contacts.ui.components.ContactAvatar
 import com.crowleysimon.contacts.ui.components.phoneKindLabel
 import com.crowleysimon.contacts.ui.nav.AppController
 import com.crowleysimon.contacts.ui.nav.HardwareKey
@@ -41,11 +44,12 @@ import com.crowleysimon.contacts.ui.nav.Screen
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.EmptyState
 import com.crowleysimon.family.ui.components.FocusableRow
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
 import com.crowleysimon.family.ui.input.numberedSemantics
 import com.crowleysimon.family.ui.input.shortcutNumberFor
+import com.crowleysimon.family.ui.theme.FamilyTheme
 
 private sealed interface DetailItem {
     val key: String
@@ -149,7 +153,7 @@ fun DetailScreen(
                         modifier = Modifier.align(Alignment.Center).testTag("detail-loading"),
                     )
                 }
-                HintBar(emptyList())
+                SoftkeyBar()
             }
 
             ContactUiState.Missing -> {
@@ -158,7 +162,7 @@ fun DetailScreen(
                     title = stringResource(R.string.detail_not_found),
                     modifier = Modifier.weight(1f),
                 )
-                HintBar(emptyList())
+                SoftkeyBar()
             }
 
             ContactUiState.PermissionDenied -> {
@@ -167,7 +171,9 @@ fun DetailScreen(
                     title = stringResource(R.string.permission_denied_title),
                     modifier = Modifier.weight(1f),
                 )
-                HintBar(listOf(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry)))
+                SoftkeyBar(
+                    left = Softkey("Retry", stringResource(R.string.hint_retry), callbacks.onRetry),
+                )
             }
 
             is ContactUiState.Error -> {
@@ -177,19 +183,18 @@ fun DetailScreen(
                     subtitle = stringResource(R.string.list_retry),
                     modifier = Modifier.weight(1f),
                 )
-                HintBar(listOf(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry)))
+                SoftkeyBar(
+                    left = Softkey("Retry", stringResource(R.string.hint_retry), callbacks.onRetry),
+                )
             }
 
             is ContactUiState.Loaded -> {
                 val name = contact!!.displayName.ifBlank { stringResource(R.string.contact_unnamed) }
-                ScreenHeader(
-                    title = name,
-                    subtitle = if (contact.readOnly) {
-                        stringResource(R.string.detail_read_only)
-                    } else {
-                        contact.accountLabels.joinToString(", ").takeIf { it.isNotBlank() }
-                    },
-                )
+                val metaSubtitle = if (contact.readOnly) {
+                    stringResource(R.string.detail_read_only)
+                } else {
+                    contact.accountLabels.joinToString(", ").takeIf { it.isNotBlank() }
+                }
                 if (state.restored) {
                     Text(
                         text = stringResource(R.string.contact_resolving),
@@ -209,10 +214,17 @@ fun DetailScreen(
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (items.isEmpty()) {
-                        EmptyState(
-                            title = stringResource(R.string.contact_no_phone),
-                            modifier = Modifier.align(Alignment.Center),
-                        )
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            DetailIdentityHeader(
+                                name = name,
+                                photoUri = contact.photoUri,
+                                subtitle = metaSubtitle,
+                            )
+                            EmptyState(
+                                title = stringResource(R.string.contact_no_phone),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     } else {
                         DpadList(
                             items = items,
@@ -221,6 +233,13 @@ fun DetailScreen(
                             onSelectedIndexChange = { selected = it },
                             onConfirm = activate,
                             numberedItems = items.count { it.actionable }.coerceAtMost(9),
+                            header = {
+                                DetailIdentityHeader(
+                                    name = name,
+                                    photoUri = contact.photoUri,
+                                    subtitle = metaSubtitle,
+                                )
+                            },
                             modifier = Modifier.fillMaxSize(),
                             row = { item, focused ->
                                 DetailRow(
@@ -233,26 +252,66 @@ fun DetailScreen(
                         )
                     }
                 }
-                HintBar(
-                    hints = buildList {
-                        if (state.error) add(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry))
+                SoftkeyBar(
+                    left = if (state.error) {
+                        Softkey("Retry", stringResource(R.string.hint_retry), callbacks.onRetry)
+                    } else {
                         contact.primaryPhone?.let { phone ->
-                            add(
-                                Hint(
-                                    "Call",
-                                    stringResource(R.string.hint_dial),
-                                    { ContactIntents.dial(context, phone.number) },
-                                ),
+                            Softkey(
+                                "Call",
+                                stringResource(R.string.hint_dial),
+                                { ContactIntents.dial(context, phone.number) },
                             )
                         }
-                        if (!state.restored) add(
-                            Hint(
-                                "*",
-                                stringResource(R.string.hint_actions),
-                                { callbacks.onActions(contact.id) },
-                            ),
-                        )
                     },
+                    center = if (!state.restored) {
+                        Softkey(
+                            "*",
+                            stringResource(R.string.hint_actions),
+                            { callbacks.onActions(contact.id) },
+                        )
+                    } else null,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailIdentityHeader(
+    name: String,
+    photoUri: String?,
+    subtitle: String?,
+) {
+    val colors = FamilyTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 11.dp, vertical = 8.dp)
+            .testTag("detail-identity-header"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ContactAvatar(
+            name = name,
+            photoUri = photoUri,
+            size = 42.dp,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -298,24 +357,25 @@ private fun DetailRow(item: DetailItem, index: Int, focused: Boolean, onClick: (
             Modifier
         },
     ) {
-        Field(label = label, value = value, maxLines = maxLines)
+        Field(label = label, value = value, maxLines = maxLines, focused = focused)
     }
 }
 
 @Composable
-private fun Field(label: String, value: String, maxLines: Int = 2) {
+private fun Field(label: String, value: String, maxLines: Int = 2, focused: Boolean = false) {
+    val colors = FamilyTheme.colors
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (focused) colors.textSecondaryFocused else colors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textPrimary,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
