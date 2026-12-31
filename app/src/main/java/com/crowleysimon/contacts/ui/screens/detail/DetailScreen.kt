@@ -89,6 +89,7 @@ private sealed interface DetailItem {
 data class DetailCallbacks(
     val onActions: (Long) -> Unit,
     val onBack: () -> Unit,
+    val onRetry: () -> Unit = {},
 )
 
 @Composable
@@ -104,6 +105,8 @@ fun DetailScreen(
     var selected by rememberSaveable(contact?.id) { mutableIntStateOf(0) }
     val owner = remember { Any() }
     val latestContact by rememberUpdatedState(contact)
+    val identityResolved = (state as? ContactUiState.Loaded)?.restored == false
+    val latestIdentityResolved by rememberUpdatedState(identityResolved)
 
     LaunchedEffect(items.size) {
         selected = selected.coerceIn(0, maxOf(0, items.lastIndex))
@@ -120,7 +123,7 @@ fun DetailScreen(
                 }
 
                 HardwareKey.Star -> {
-                    latestContact?.let {
+                    latestContact?.takeIf { latestIdentityResolved }?.let {
                         callbacks.onActions(it.id)
                         true
                     } ?: false
@@ -162,12 +165,48 @@ fun DetailScreen(
                 SoftkeyBar()
             }
 
+            ContactUiState.PermissionDenied -> {
+                ScreenHeader(title = stringResource(R.string.title_contacts))
+                EmptyState(
+                    title = stringResource(R.string.permission_denied_title),
+                    modifier = Modifier.weight(1f),
+                )
+                HintBar(listOf(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry)))
+            }
+
+            is ContactUiState.Error -> {
+                ScreenHeader(title = stringResource(R.string.title_contacts))
+                EmptyState(
+                    title = stringResource(R.string.list_error),
+                    subtitle = stringResource(R.string.list_retry),
+                    modifier = Modifier.weight(1f),
+                )
+                HintBar(listOf(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry)))
+            }
+
             is ContactUiState.Loaded -> {
                 val name = contact!!.displayName.ifBlank { stringResource(R.string.contact_unnamed) }
                 val metaSubtitle = if (contact.readOnly) {
                     stringResource(R.string.detail_read_only)
                 } else {
                     contact.accountLabels.joinToString(", ").takeIf { it.isNotBlank() }
+                }
+                if (state.restored) {
+                    Text(
+                        text = stringResource(R.string.contact_resolving),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .testTag("contact-resolving"),
+                    )
+                }
+                if (state.error) {
+                    Text(
+                        text = stringResource(R.string.list_provider_error),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    )
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (items.isEmpty()) {
@@ -210,18 +249,24 @@ fun DetailScreen(
                     }
                 }
                 SoftkeyBar(
-                    left = contact.primaryPhone?.let { phone ->
-                        Softkey(
-                            "Call",
-                            stringResource(R.string.hint_dial),
-                            { ContactIntents.dial(context, phone.number) },
-                        )
+                    left = if (state.error) {
+                        Softkey("Retry", stringResource(R.string.hint_retry), callbacks.onRetry)
+                    } else {
+                        contact.primaryPhone?.let { phone ->
+                            Softkey(
+                                "Call",
+                                stringResource(R.string.hint_dial),
+                                { ContactIntents.dial(context, phone.number) },
+                            )
+                        }
                     },
-                    center = Softkey(
-                        "*",
-                        stringResource(R.string.hint_actions),
-                        { callbacks.onActions(contact.id) },
-                    ),
+                    center = if (!state.restored) {
+                        Softkey(
+                            "*",
+                            stringResource(R.string.hint_actions),
+                            { callbacks.onActions(contact.id) },
+                        )
+                    } else null,
                 )
             }
         }
@@ -349,17 +394,28 @@ private fun detailItems(contact: Contact): List<DetailItem> = buildList {
 @Composable
 fun DetailRoute(
     id: Long,
+    lookupKey: String? = null,
     viewModel: ContactsViewModel,
     navigator: Navigator,
     controller: AppController,
 ) {
-    val state by remember(id) { viewModel.contactState(id) }
+    val state by remember(id, lookupKey) { viewModel.contactState(id, lookupKey) }
         .collectAsStateWithLifecycle(initialValue = ContactUiState.Loading)
+    val contact = (state as? ContactUiState.Loaded)?.contact
+    LaunchedEffect(state) {
+        val loaded = state as? ContactUiState.Loaded
+        if (loaded != null && !loaded.restored &&
+            (contact != null && (contact.id != id || contact.lookupKey != lookupKey))
+        ) {
+            navigator.reconcileContact(id, lookupKey, contact.id, contact.lookupKey)
+        }
+    }
     DetailScreen(
         state = state,
         callbacks = DetailCallbacks(
-            onActions = { navigator.push(Screen.Actions(it)) },
+            onActions = { navigator.push(Screen.Actions(it, contact?.lookupKey)) },
             onBack = { navigator.pop() },
+            onRetry = viewModel::refresh,
         ),
         controller = controller,
     )

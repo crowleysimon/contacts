@@ -82,6 +82,30 @@ class DetailScreenTest {
     }
 
     @Test
+    fun `star stays inert for a display-only restored contact`() {
+        composeRule.setContent {
+            ContactsTheme {
+                DetailScreen(
+                    state = ContactUiState.Loaded(
+                        contact(id = 5, name = "Alice", phone = "0400"),
+                        restored = true,
+                    ),
+                    callbacks = DetailCallbacks(
+                        onActions = { navigator.push(Screen.Actions(it)) },
+                        onBack = {},
+                    ),
+                    controller = controller,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("contact-resolving").assertExists()
+        composeRule.onNodeWithTag("hint-*").assertDoesNotExist()
+        composeRule.runOnIdle { controller.handleKey(HardwareKey.Star) }
+        assertEquals(Screen.Home, navigator.current)
+    }
+
+    @Test
     fun `read-only contacts say so and still show the data`() {
         setScreen(readOnly = true)
 

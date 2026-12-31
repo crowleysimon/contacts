@@ -48,6 +48,26 @@ class NavigatorTest {
     }
 
     @Test
+    fun `lookup identity survives restore and resolved aggregate IDs reconcile`() {
+        val navigator = Navigator()
+        navigator.push(Screen.Detail(9, "stable"))
+        navigator.push(Screen.Edit(9, "stable"))
+        val bundle = Bundle()
+        navigator.saveState(bundle)
+        val restored = Navigator()
+        restored.restoreState(bundle)
+
+        assertEquals(Screen.Edit(9, "stable"), restored.current)
+        restored.updateCurrentContactId(10)
+        assertEquals(Screen.Edit(10, "stable"), restored.current)
+        restored.updateCurrentContactId(9)
+        restored.reconcileContact(9, "stable", 10, "new-stable")
+        assertEquals(Screen.Edit(10, "new-stable"), restored.current)
+        restored.pop()
+        assertEquals(Screen.Detail(10, "new-stable"), restored.current)
+    }
+
+    @Test
     fun `a restored stack must still start at Home`() {
         val navigator = Navigator()
         val bundle = Bundle()

@@ -10,14 +10,18 @@ interface ContactsRepository {
     /** All contacts, re-emitted whenever the provider changes. */
     val contacts: Flow<List<ContactSummary>>
 
-    /** One aggregate contact, re-emitted whenever the provider changes. */
-    fun observeContact(id: Long): Flow<Contact?>
+    /** One aggregate contact, observed without loading the full address book. */
+    fun observeContact(id: Long, lookupKey: String? = null): Flow<Contact?>
 
     suspend fun create(draft: ContactDraft): Result<Long>
 
+    /** Resolve a potentially completed create by its provider source ID. */
+    suspend fun reconcileCreate(draft: ContactDraft): Result<Long?>
+
     suspend fun update(id: Long, draft: ContactDraft): Result<Unit>
 
-    suspend fun delete(id: Long): Result<Unit>
+    /** Delete only writable raw accounts; true means read-only accounts remain. */
+    suspend fun delete(id: Long): Result<Boolean>
 
     suspend fun setFavorite(id: Long, favorite: Boolean): Result<Unit>
 }

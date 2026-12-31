@@ -1,34 +1,23 @@
 package com.crowleysimon.contacts
 
 import android.Manifest
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import com.crowleysimon.contacts.testing.awaitText
-import com.crowleysimon.contacts.testing.awaitTextGone
-import com.crowleysimon.contacts.testing.permissionsRule
-import com.crowleysimon.contacts.testing.pressBack
-import com.crowleysimon.contacts.testing.pressKey
+import com.crowleysimon.contacts.testing.fixtures.ContactFixtures
+import com.crowleysimon.contacts.testing.robots.ContactsFlowHarness
 import com.crowleysimon.contacts.ui.FakeContactsRepository
-import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.Navigator
 import com.crowleysimon.contacts.ui.nav.Screen
-import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @HiltAndroidTest
@@ -36,17 +25,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class ContactsSearchKeypadFlowTest {
 
-    @get:Rule(order = 0)
-    val hiltRule = HiltAndroidRule(this)
-
-    @get:Rule(order = 1)
-    val grantPermissionsRule = permissionsRule(
+    @get:Rule
+    val contactsFlow = ContactsFlowHarness(
+        this,
         Manifest.permission.READ_CONTACTS,
         Manifest.permission.WRITE_CONTACTS,
     )
 
-    @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    private val robot get() = contactsFlow.app
 
     @Inject
     lateinit var repository: FakeContactsRepository
@@ -54,139 +40,135 @@ class ContactsSearchKeypadFlowTest {
     @Inject
     lateinit var navigator: Navigator
 
+    private val home get() = robot.home
+    private val detail get() = robot.detail
+    private val actions get() = robot.actions
+    private val search get() = robot.search
+    private val intents get() = robot.intents
+
     @Before
     fun setUp() {
-        hiltRule.inject()
+        contactsFlow.inject()
         repository.seed(
             listOf(
-                contact(id = 1, name = "Alice Smith", phone = "0400 111 222"),
-                contact(id = 2, name = "Alan Turing", phone = "0400 333 444"),
-                contact(id = 3, name = "Zoe Parker", phone = "0499 888 777"),
+                ContactFixtures.alice(),
+                ContactFixtures.alan(),
+                ContactFixtures.zoe(id = 3),
             ),
         )
-        composeRule.awaitText("No favourites yet")
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-        composeRule.awaitText("Alice Smith", substring = true)
+        home.awaitContact("Alice Smith")
     }
 
     @Test
     fun t9HardwareDigitsMatchNameAndPhoneNumber() {
-        composeRule.pressKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitText("Name or number")
+        home.openSearch()
+        search.awaitReady()
         assertEquals(Screen.Search, navigator.current)
 
         // T9 digits "254" match "Ali" (Alice Smith) and not Zoe Parker.
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
-        composeRule.pressKey(KeyEvent.KEYCODE_5)
-        composeRule.pressKey(KeyEvent.KEYCODE_4)
-        composeRule.awaitText("Alice Smith", substring = true)
-        assertTrue(
-            composeRule.onAllNodesWithText("Zoe Parker", substring = true)
-                .fetchSemanticsNodes().isEmpty(),
+        search.enterKeypadDigits("254")
+        search.awaitResult("Alice Smith")
+        assertFalse(
+            robot.composeRule.onAllNodesWithText("Zoe Parker", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
         )
 
         // Erase "254" with Back (one character per press), then search by phone digits "888".
-        repeat(3) { composeRule.pressKey(KeyEvent.KEYCODE_BACK) }
-        composeRule.awaitTextGone("Alice Smith", substring = true)
+        repeat(3) { robot.pressKey(KeyEvent.KEYCODE_BACK) }
+        search.awaitResultGone("Alice Smith")
         assertEquals(Screen.Search, navigator.current)
 
-        composeRule.pressKey(KeyEvent.KEYCODE_8)
-        composeRule.pressKey(KeyEvent.KEYCODE_8)
-        composeRule.pressKey(KeyEvent.KEYCODE_8)
-        composeRule.awaitText("Zoe Parker", substring = true)
-        assertTrue(
-            composeRule.onAllNodesWithText("Alice Smith", substring = true)
-                .fetchSemanticsNodes().isEmpty(),
+        search.enterKeypadDigits("888")
+        search.awaitResult("Zoe Parker")
+        assertFalse(
+            robot.composeRule.onAllNodesWithText("Alice Smith", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
         )
     }
 
     @Test
     fun backErasesQueryOneCharAtATimeThenClosesSearchWhenEmpty() {
-        composeRule.pressKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitText("Name or number")
+        home.openSearch()
+        search.awaitReady()
         assertEquals(Screen.Search, navigator.current)
 
-        composeRule.pressKey(KeyEvent.KEYCODE_5)
-        composeRule.pressKey(KeyEvent.KEYCODE_9)
-        composeRule.awaitText("No contacts match")
+        search.enterKeypadDigits("59")
+        search.awaitNoMatches()
 
         // Two Back presses erase "59" while staying on Search.
-        composeRule.pressKey(KeyEvent.KEYCODE_BACK)
+        robot.pressKey(KeyEvent.KEYCODE_BACK)
         assertEquals(Screen.Search, navigator.current)
-        composeRule.pressKey(KeyEvent.KEYCODE_BACK)
-        composeRule.awaitTextGone("No contacts match")
+        robot.pressKey(KeyEvent.KEYCODE_BACK)
+        search.awaitNoMatchesGone()
         assertEquals(Screen.Search, navigator.current)
 
         // Back on empty search field closes Search and returns to Home.
-        composeRule.pressBack()
-        composeRule.awaitText("3 contacts", substring = true)
+        robot.pressBack()
+        home.awaitContactCount(3)
         assertEquals(Screen.Home, navigator.current)
     }
 
     @Test
     fun dpadTransitionsBetweenFieldAndResultsAndBackFromResultsReturnsToField() {
-        composeRule.pressKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitText("Name or number")
+        home.openSearch()
+        search.awaitReady()
 
         // T9 "25" matches both Alan Turing and Alice Smith.
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
-        composeRule.pressKey(KeyEvent.KEYCODE_5)
-        composeRule.awaitText("Alan Turing", substring = true)
-        composeRule.awaitText("Alice Smith", substring = true)
+        search.enterKeypadDigits("25")
+        search.awaitResult("Alan Turing")
+        search.awaitResult("Alice Smith")
 
         // Down moves focus to results; HintBar updates to show "Field" back hint.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.awaitText("Field")
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        search.awaitFocusOnResults()
 
         // Back while results are focused returns focus to the field without closing Search.
-        composeRule.pressBack()
-        composeRule.awaitText("Erase")
+        robot.pressBack()
+        search.awaitFocusOnField()
         assertEquals(Screen.Search, navigator.current)
 
         // Down back to results, then Up at row 0 also returns focus to the field.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.awaitText("Field")
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_UP)
-        composeRule.awaitText("Erase")
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        search.awaitFocusOnResults()
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_UP)
+        search.awaitFocusOnField()
         assertEquals(Screen.Search, navigator.current)
     }
 
     @Test
     fun resultsFocusEnablesCallDialStarActionsAndNumberShortcuts() {
-        composeRule.pressKey(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitText("Name or number")
+        home.openSearch()
+        search.awaitReady()
 
         // T9 "25" matches Alan Turing (row 1, id = 2) and Alice Smith (row 2, id = 1).
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
-        composeRule.pressKey(KeyEvent.KEYCODE_5)
-        composeRule.awaitText("Alan Turing", substring = true)
-        composeRule.awaitText("Alice Smith", substring = true)
+        search.enterKeypadDigits("25")
+        search.awaitResult("Alan Turing")
+        search.awaitResult("Alice Smith")
 
         // Move focus to results.
-        composeRule.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.awaitText("Field")
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        search.awaitFocusOnResults()
 
         // Hardware Call dials the selected result (Alan Turing).
-        composeRule.pressKey(KeyEvent.KEYCODE_CALL)
-        val dialIntent = Shadows.shadowOf(composeRule.activity).nextStartedActivity
-        assertNotNull("Call on focused Search result must launch ACTION_DIAL", dialIntent)
-        assertEquals(Intent.ACTION_DIAL, dialIntent.action)
-        assertTrue(dialIntent.dataString.orEmpty().contains("333"))
+        robot.pressKey(KeyEvent.KEYCODE_CALL)
+        intents.assertDial("333")
 
         // Hardware * opens Actions for Alan Turing (id = 2).
-        composeRule.pressKey(KeyEvent.KEYCODE_STAR)
-        composeRule.awaitText("Add to favourites")
+        search.openActions()
+        actions.awaitFavoriteAction()
         assertEquals(Screen.Actions(2L), navigator.current)
 
         // Back returns to Search with results still shown and focused.
-        composeRule.pressBack()
-        composeRule.awaitText("Alice Smith", substring = true)
+        robot.pressBack()
+        search.awaitResult("Alice Smith")
         assertEquals(Screen.Search, navigator.current)
 
         // Number shortcut 2 opens the second matching result (Alice Smith, id = 1).
-        composeRule.pressKey(KeyEvent.KEYCODE_2)
-        composeRule.awaitText("0400 111 222")
+        search.openResultWithShortcut(2)
+        detail.awaitPhone("0400 111 222")
         assertEquals(Screen.Detail(1L), navigator.current)
-        composeRule.onNodeWithText("Alice Smith").assertIsDisplayed()
+        detail.assertName("Alice Smith")
     }
 }
