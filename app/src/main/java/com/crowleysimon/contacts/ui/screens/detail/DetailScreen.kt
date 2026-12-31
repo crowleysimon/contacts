@@ -171,7 +171,9 @@ fun DetailScreen(
                     title = stringResource(R.string.permission_denied_title),
                     modifier = Modifier.weight(1f),
                 )
-                HintBar(listOf(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry)))
+                SoftkeyBar(
+                    left = Softkey("Retry", stringResource(R.string.hint_retry), callbacks.onRetry),
+                )
             }
 
             is ContactUiState.Error -> {
@@ -181,7 +183,9 @@ fun DetailScreen(
                     subtitle = stringResource(R.string.list_retry),
                     modifier = Modifier.weight(1f),
                 )
-                HintBar(listOf(Hint("Retry", stringResource(R.string.hint_retry), callbacks.onRetry)))
+                SoftkeyBar(
+                    left = Softkey("Retry", stringResource(R.string.hint_retry), callbacks.onRetry),
+                )
             }
 
             is ContactUiState.Loaded -> {

@@ -47,7 +47,7 @@ class ContactsReadOnlyPermissionFlowTest {
     fun setUp() {
         contactsFlow.inject()
         repository.seed(
-            listOf(ContactFixtures.alice()),
+            listOf(ContactFixtures.alice().copy(starred = true)),
         )
         home.awaitContact("Alice Smith")
     }

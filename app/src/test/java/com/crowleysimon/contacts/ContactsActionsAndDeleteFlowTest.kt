@@ -75,6 +75,8 @@ class ContactsActionsAndDeleteFlowTest {
                 ContactFixtures.noPhonePerson(),
             ),
         )
+        home.awaitNoFavourites()
+        home.switchToAllTab()
         home.awaitContact("Alice Smith")
     }
 
@@ -110,13 +112,15 @@ class ContactsActionsAndDeleteFlowTest {
         actions.awaitFavoriteAction()
         assertEquals(Screen.Actions(2L), navigator.current)
 
-        // Activate row 0 (Add to favourites) via OK -> pops to Home, Zara now sorts first.
+        // Activate row 0 (Add to favourites) via OK -> pops to Home (All tab).
         robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
         home.awaitContactCount(3)
         assertEquals(Screen.Home, navigator.current)
         assertEquals(2L to true, repository.lastFavorite)
 
-        // Open row 1 (shortcut 1) -> must now be Zara Parker (id = 2).
+        // Switch to Favourites -> Zara Parker appears at speed-dial slot 1.
+        home.switchToFavouritesTab()
+        home.awaitContact("1 Zara Parker")
         robot.pressKey(KeyEvent.KEYCODE_1)
         detail.awaitPhone("0400 555 666")
         assertEquals(Screen.Detail(2L), navigator.current)
@@ -128,11 +132,15 @@ class ContactsActionsAndDeleteFlowTest {
         detail.awaitPhone("0400 555 666")
         assertEquals(Screen.Detail(2L), navigator.current)
         assertEquals(2L to false, repository.lastFavorite)
+
+        // Return to Favourites -> Zara is removed and empty state shows cleanly.
+        robot.pressBack()
+        home.awaitNoFavourites()
     }
 
     @Test
     fun backDuringFavoriteWriteStaysOnActionsUntilCompletion() {
-        robot.pressKey(KeyEvent.KEYCODE_1)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
         detail.awaitPhone("0400 111 222")
         robot.pressKey(KeyEvent.KEYCODE_STAR)
         actions.awaitFavoriteAction()
@@ -156,8 +164,8 @@ class ContactsActionsAndDeleteFlowTest {
 
     @Test
     fun deleteFromDetailActionsCancelKeepsContactAndConfirmPopsToRoot() {
-        // Home -> Detail(1) -> Actions(1)
-        robot.pressKey(KeyEvent.KEYCODE_1)
+        // Home (All) -> Detail(1) via OK -> Actions(1) via *.
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
         detail.awaitPhone("0400 111 222")
         robot.pressKey(KeyEvent.KEYCODE_STAR)
         actions.awaitFavoriteAction()
@@ -186,7 +194,7 @@ class ContactsActionsAndDeleteFlowTest {
 
     @Test
     fun unrelatedErrorAndNullCompletionsDoNotTrapBackOnActions() {
-        robot.pressKey(KeyEvent.KEYCODE_1)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
         detail.awaitPhone("0400 111 222")
         robot.pressKey(KeyEvent.KEYCODE_STAR)
         actions.awaitFavoriteAction()
@@ -212,7 +220,7 @@ class ContactsActionsAndDeleteFlowTest {
 
     @Test
     fun unrelatedFavoriteWriteDoesNotTrapBackOnActions() {
-        robot.pressKey(KeyEvent.KEYCODE_1)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
         detail.awaitPhone("0400 111 222")
         robot.pressKey(KeyEvent.KEYCODE_STAR)
         actions.awaitFavoriteAction()
@@ -233,7 +241,7 @@ class ContactsActionsAndDeleteFlowTest {
 
     @Test
     fun unrelatedSavedResultDoesNotTrapBackOnActions() {
-        robot.pressKey(KeyEvent.KEYCODE_1)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
         detail.awaitPhone("0400 111 222")
         robot.pressKey(KeyEvent.KEYCODE_STAR)
         actions.awaitFavoriteAction()

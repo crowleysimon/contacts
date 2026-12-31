@@ -56,6 +56,8 @@ class ContactsSearchKeypadFlowTest {
                 ContactFixtures.zoe(id = 3),
             ),
         )
+        home.awaitNoFavourites()
+        home.switchToAllTab()
         home.awaitContact("Alice Smith")
     }
 

@@ -54,36 +54,37 @@ class ContactsDetailIntentsAndNavigationFlowTest {
         contactsFlow.inject()
         repository.seed(
             listOf(
-                ContactFixtures.aliceWithDetails(),
+                ContactFixtures.aliceWithDetails().copy(starred = true),
                 ContactFixtures.zaraStarred(),
-                ContactFixtures.noDetailsContact(),
+                ContactFixtures.noDetailsContact().copy(starred = true),
             ),
         )
-        home.awaitContact("Zara Star")
+        home.awaitContact("Alice Smith")
     }
 
     @Test
     fun homeOrdersFavouritesFirstAndDpadNavigatesToSecondRowDetail() {
-        // Starred contact Zara Star sorts ahead of Alice Smith.
-        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        detail.awaitPhone("0400 777 888")
-        assertEquals(Screen.Detail(2L), navigator.current)
-
-        robot.pressBack()
-        home.awaitContact("Alice Smith")
-        assertEquals(Screen.Home, navigator.current)
-
-        // Move Down to row 2 (Alice Smith) and open Detail with OK.
-        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        // Alphabetical on Favourites: Alice Smith (id = 1), No Details Contact (id = 3), Zara Star (id = 2).
         robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
         detail.awaitAddress("42 Wallaby Way, Sydney")
         assertEquals(Screen.Detail(1L), navigator.current)
+
+        robot.pressBack()
+        home.awaitContact("Zara Star")
+        assertEquals(Screen.Home, navigator.current)
+
+        // Move Down to row 3 (Zara Star) and open Detail with OK.
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        robot.pressKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        detail.awaitPhone("0400 777 888")
+        assertEquals(Screen.Detail(2L), navigator.current)
     }
 
     @Test
     fun detailShortcutsAndDpadDispatchDialEmailAndMapIntents() {
-        // Row 2 on Home is Alice Smith (id = 1).
-        robot.pressKey(KeyEvent.KEYCODE_2)
+        // Row 1 on Favourites is Alice Smith (id = 1).
+        robot.pressKey(KeyEvent.KEYCODE_1)
         detail.awaitAddress("42 Wallaby Way, Sydney")
         assertEquals(Screen.Detail(1L), navigator.current)
 
@@ -112,8 +113,8 @@ class ContactsDetailIntentsAndNavigationFlowTest {
 
     @Test
     fun contactWithNoDetailsShowsEmptyStateAndCallKeyIsInert() {
-        // Row 3 on Home is No Details Contact (id = 3).
-        robot.pressKey(KeyEvent.KEYCODE_3)
+        // Row 2 on Favourites is No Details Contact (id = 3).
+        robot.pressKey(KeyEvent.KEYCODE_2)
         detail.awaitNoPhone()
         assertEquals(Screen.Detail(3L), navigator.current)
 
@@ -130,7 +131,7 @@ class ContactsDetailIntentsAndNavigationFlowTest {
 
     @Test
     fun externalDeletionWhileViewingDetailShowsMissingStateAndBackReturnsHome() {
-        robot.pressKey(KeyEvent.KEYCODE_2)
+        robot.pressKey(KeyEvent.KEYCODE_1)
         detail.awaitAddress("42 Wallaby Way, Sydney")
         assertEquals(Screen.Detail(1L), navigator.current)
 
@@ -154,13 +155,13 @@ class ContactsDetailIntentsAndNavigationFlowTest {
     @Test
     fun multiScreenBackStackDetailActionsEditUnwindsCleanly() {
         // Home -> Detail(1)
-        robot.pressKey(KeyEvent.KEYCODE_2)
+        robot.pressKey(KeyEvent.KEYCODE_1)
         detail.awaitAddress("42 Wallaby Way, Sydney")
         assertEquals(Screen.Detail(1L), navigator.current)
 
         // Detail(1) -> Actions(1) via *
         robot.pressKey(KeyEvent.KEYCODE_STAR)
-        actions.awaitFavoriteAction()
+        actions.awaitFavoriteAction(favorited = true)
         assertEquals(Screen.Actions(1L), navigator.current)
 
         // Actions(1) -> Edit(1) via shortcut 4 (Favorite, Call, Message, Edit)
@@ -170,7 +171,7 @@ class ContactsDetailIntentsAndNavigationFlowTest {
 
         // Unwind: Edit(1) -> Actions(1) -> Detail(1) -> Home
         robot.pressBack()
-        actions.awaitFavoriteAction()
+        actions.awaitFavoriteAction(favorited = true)
         assertEquals(Screen.Actions(1L), navigator.current)
 
         robot.pressBack()

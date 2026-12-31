@@ -4,19 +4,17 @@ import android.Manifest
 import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.crowleysimon.contacts.data.ContactsRepository
-import com.crowleysimon.contacts.testing.awaitTag
-import com.crowleysimon.contacts.testing.awaitText
-import com.crowleysimon.contacts.testing.holdKey
 import com.crowleysimon.contacts.testing.permissionsRule
-import com.crowleysimon.contacts.testing.pressBack
-import com.crowleysimon.contacts.testing.pressKey
 import com.crowleysimon.contacts.ui.FakeContactsRepository
 import com.crowleysimon.contacts.ui.contact
 import com.crowleysimon.contacts.ui.nav.Screen
@@ -187,5 +185,49 @@ class ContactsTabsAndSpeedDialFlowTest {
         composeRule.waitForIdle()
         composeRule.awaitText("Alice")
         composeRule.onNodeWithText("All").assertIsSelected()
+    }
+
+    private fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>.awaitText(
+        text: String,
+    ) {
+        waitUntil(5_000L) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>.awaitTag(
+        tag: String,
+    ) {
+        waitUntil(5_000L) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>.pressKey(
+        keyCode: Int,
+        repeatCount: Int = 0,
+    ) {
+        runOnUiThread {
+            activity.dispatchKeyEvent(KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, keyCode, repeatCount))
+            activity.dispatchKeyEvent(KeyEvent(0L, 0L, KeyEvent.ACTION_UP, keyCode, 0))
+        }
+        waitForIdle()
+    }
+
+    private fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>.holdKey(
+        keyCode: Int,
+        repeats: Int = 3,
+    ) {
+        for (repeat in 0..repeats) {
+            runOnUiThread {
+                activity.dispatchKeyEvent(KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, keyCode, repeat))
+            }
+            waitForIdle()
+        }
+        runOnUiThread {
+            activity.dispatchKeyEvent(KeyEvent(0L, 0L, KeyEvent.ACTION_UP, keyCode, 0))
+        }
+        waitForIdle()
+    }
+
+    private fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>.pressBack() {
+        activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitForIdle()
     }
 }
