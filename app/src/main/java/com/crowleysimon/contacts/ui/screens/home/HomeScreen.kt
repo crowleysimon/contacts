@@ -83,7 +83,7 @@ fun HomeScreen(
     val favourites = remember(state.contacts) { state.favourites }
     val allAlphabetical = remember(state.contacts) { state.allAlphabetical }
     val visibleContacts = if (activeTab == HomeTab.Favourites) favourites else allAlphabetical
-    val canRetry = state.error && state.contacts.isEmpty() && !state.permissionDenied
+    val canRetry = !state.loading && state.error && state.contacts.isEmpty() && !state.permissionDenied
     val selected = if (activeTab == HomeTab.Favourites) selectedFavourites else selectedAll
     val setSelected: (Int) -> Unit = { value ->
         if (activeTab == HomeTab.Favourites) {
@@ -196,7 +196,7 @@ fun HomeScreen(
                     .testTag("home-write-denied"),
             )
         }
-        if (state.error) {
+        if (state.error && state.contacts.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.list_provider_error),
                 style = MaterialTheme.typography.bodySmall,

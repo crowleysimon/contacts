@@ -238,6 +238,8 @@ class HomeScreenTest {
         composeRule.onNodeWithText("Could not read contacts").assertIsDisplayed()
         composeRule.onNodeWithText("Select Retry to try again. Previous entries remain available when present.")
             .assertIsDisplayed()
+        composeRule.onNodeWithText("Contacts could not be refreshed. Showing the last available data.")
+            .assertDoesNotExist()
         composeRule.onNodeWithTag("hint-*").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("Retry").assertIsDisplayed()
         composeRule.onNodeWithTag("hint-Call").assertIsDisplayed()
@@ -434,7 +436,33 @@ class HomeScreenTest {
         composeRule.onNodeWithText("Contacts access is off").assertIsDisplayed()
         composeRule.onNodeWithText("Allow contacts access in Settings to see and edit your address book.")
             .assertIsDisplayed()
+        composeRule.onNodeWithText("Contacts could not be refreshed. Showing the last available data.")
+            .assertDoesNotExist()
         composeRule.onNodeWithText("Select Retry", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Retry").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-*").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertFalse(controller.handleKey(HardwareKey.Star))
+            assertEquals(0, retries)
+        }
+    }
+
+    @Test
+    fun loadingEmptyErrorDoesNotOfferRetry() {
+        var retries = 0
+        setScreen(
+            contacts = emptyList(),
+            state = ContactsUiState(loading = true, error = true),
+            callbacks = HomeCallbacks(
+                onOpen = {},
+                onNew = {},
+                onActions = {},
+                onSearch = {},
+                onRetry = { retries++ },
+            ),
+        )
+
+        composeRule.onNodeWithTag("list-loading").assertIsDisplayed()
         composeRule.onNodeWithText("Retry").assertDoesNotExist()
         composeRule.onNodeWithTag("hint-*").assertDoesNotExist()
         composeRule.runOnIdle {
