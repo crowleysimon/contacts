@@ -1,6 +1,7 @@
 package com.crowleysimon.contacts.ui.screens.home
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowSize
@@ -68,12 +69,13 @@ class HomeScreenTest {
             onActions = { navigator.push(Screen.Actions(it)) },
             onSearch = { navigator.push(Screen.Search) },
         ),
+        state: ContactsUiState = ContactsUiState(contacts = contacts),
     ) {
         composeRule.setContent {
             CompositionLocalProvider(LocalCanWriteContacts provides canWrite) {
                 ContactsTheme {
                     HomeScreen(
-                        state = ContactsUiState(contacts = contacts),
+                        state = state,
                         callbacks = callbacks,
                         controller = controller,
                         initialTab = initialTab,
@@ -216,6 +218,257 @@ class HomeScreenTest {
 
         composeRule.runOnIdle { controller.handleKey(HardwareKey.Star) }
         assertEquals(Screen.Actions(7), navigator.current)
+    }
+
+    @Test
+    fun emptyProviderErrorOffersAndActivatesRetry() {
+        var retries = 0
+        setScreen(
+            contacts = emptyList(),
+            state = ContactsUiState(error = true),
+            callbacks = HomeCallbacks(
+                onOpen = {},
+                onNew = {},
+                onActions = {},
+                onSearch = {},
+                onRetry = { retries++ },
+            ),
+        )
+
+        composeRule.onNodeWithText("Could not read contacts").assertIsDisplayed()
+        composeRule.onNodeWithText("Select Retry to try again. Previous entries remain available when present.")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Contacts could not be refreshed. Showing the last available data.")
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-*").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Retry").assertIsDisplayed()
+        composeRule.onNodeWithTag("hint-Call").assertIsDisplayed()
+        composeRule.onNodeWithTag("hint-#").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals(1, retries)
+            assertTrue(controller.handleKey(HardwareKey.Star))
+        }
+        composeRule.runOnIdle { assertEquals(2, retries) }
+    }
+
+    @Test
+    fun normalEmptyStateDoesNotOfferRetry() {
+        var retries = 0
+        setScreen(
+            contacts = emptyList(),
+            initialTab = HomeTab.All,
+            callbacks = HomeCallbacks(
+                onOpen = {},
+                onNew = {},
+                onActions = {},
+                onSearch = {},
+                onRetry = { retries++ },
+            ),
+        )
+
+        composeRule.onNodeWithText("No contacts yet").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-*").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertFalse(controller.handleKey(HardwareKey.Star))
+            assertEquals(0, retries)
+        }
+    }
+
+    @Test
+    fun cachedProviderErrorKeepsRowsAndActionsInsteadOfRetry() {
+        val retained = listOf(summary(7, "Alice", starred = true))
+        var retries = 0
+        val actions = mutableListOf<Long>()
+        setScreen(
+            contacts = retained,
+            state = ContactsUiState(contacts = retained, error = true),
+            callbacks = HomeCallbacks(
+                onOpen = {},
+                onNew = {},
+                onActions = { actions += it },
+                onSearch = {},
+                onRetry = { retries++ },
+            ),
+        )
+
+        composeRule.onNodeWithText("Contacts could not be refreshed. Showing the last available data.")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("1 Alice").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-*").performClick()
+        composeRule.runOnIdle {
+            assertTrue(controller.handleKey(HardwareKey.Star))
+            assertEquals(listOf(7L, 7L), actions)
+            assertEquals(0, retries)
+        }
+    }
+
+    @Test
+    fun cachedErrorWithEmptyFavouritesOnlyRetainsAllTabActions() {
+        val retained = listOf(summary(7, "Alice", starred = false))
+        var retries = 0
+        var actions: Long? = null
+        setScreen(
+            contacts = retained,
+            state = ContactsUiState(contacts = retained, error = true),
+            callbacks = HomeCallbacks(
+                onOpen = {},
+                onNew = {},
+                onActions = { actions = it },
+                onSearch = {},
+                onRetry = { retries++ },
+            ),
+        )
+
+        composeRule.onNodeWithText("No favourites yet").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-*").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertFalse(controller.handleKey(HardwareKey.Star))
+            assertEquals(0, retries)
+        }
+
+        composeRule.onNodeWithText("All").performClick()
+        composeRule.onNodeWithText("Alice").assertIsDisplayed()
+        composeRule.onNodeWithText("Actions").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertTrue(controller.handleKey(HardwareKey.Star))
+            assertEquals(7L, actions)
+            assertEquals(0, retries)
+        }
+    }
+
+    @Test
+    fun readOnlyProviderErrorAllowsRetryWithoutUnlockingNew() {
+        var retries = 0
+        setScreen(
+            contacts = emptyList(),
+            canWrite = false,
+            state = ContactsUiState(error = true),
+            callbacks = HomeCallbacks(
+                onOpen = {},
+                onNew = { navigator.push(Screen.Edit(null)) },
+                onActions = {},
+                onSearch = { navigator.push(Screen.Search) },
+                onRetry = { retries++ },
+            ),
+        )
+
+        composeRule.onNodeWithTag("hint-Call").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-*").assertIsDisplayed().performClick()
+        composeRule.runOnIdle {
+            assertFalse(controller.handleKey(HardwareKey.Call))
+            assertEquals(1, retries)
+        }
+        composeRule.onNodeWithTag("hint-#").performClick()
+        assertEquals(Screen.Search, navigator.current)
+    }
+
+    @Test
+    fun starRetryUsesLatestStateAndReturnsToRowActionsWhenDataArrives() {
+        val state = mutableStateOf(ContactsUiState())
+        var retries = 0
+        var actions: Long? = null
+        composeRule.setContent {
+            CompositionLocalProvider(LocalCanWriteContacts provides true) {
+                ContactsTheme {
+                    HomeScreen(
+                        state = state.value,
+                        callbacks = HomeCallbacks(
+                            onOpen = {},
+                            onNew = {},
+                            onActions = { actions = it },
+                            onSearch = {},
+                            onRetry = { retries++ },
+                        ),
+                        controller = controller,
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("No contacts yet").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertFalse(controller.handleKey(HardwareKey.Star))
+            assertEquals(0, retries)
+        }
+
+        composeRule.runOnIdle { state.value = ContactsUiState(error = true) }
+        composeRule.onNodeWithText("Could not read contacts").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertTrue(controller.handleKey(HardwareKey.Star))
+            assertEquals(1, retries)
+            assertEquals(null, actions)
+        }
+
+        composeRule.runOnIdle { state.value = ContactsUiState(contacts = listOf(summary(7, "Alice", starred = true))) }
+        composeRule.onNodeWithText("1 Alice").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertTrue(controller.handleKey(HardwareKey.Star))
+            assertEquals(7L, actions)
+            assertEquals(1, retries)
+        }
+
+        composeRule.runOnIdle {
+            controller.clearKeyOverride(controller.overrideOwner()!!)
+            assertFalse(controller.handleKey(HardwareKey.Star))
+            assertEquals(1, retries)
+            assertEquals(7L, actions)
+        }
+    }
+
+    @Test
+    fun deniedEmptyStateExplainsPermissionWithoutRetry() {
+        var retries = 0
+        setScreen(
+            contacts = emptyList(),
+            state = ContactsUiState(error = true, permissionDenied = true),
+            callbacks = HomeCallbacks(
+                onOpen = {},
+                onNew = {},
+                onActions = {},
+                onSearch = {},
+                onRetry = { retries++ },
+            ),
+        )
+
+        composeRule.onNodeWithText("Contacts access is off").assertIsDisplayed()
+        composeRule.onNodeWithText("Allow contacts access in Settings to see and edit your address book.")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Contacts could not be refreshed. Showing the last available data.")
+            .assertDoesNotExist()
+        composeRule.onNodeWithText("Select Retry", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Retry").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-*").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertFalse(controller.handleKey(HardwareKey.Star))
+            assertEquals(0, retries)
+        }
+    }
+
+    @Test
+    fun loadingEmptyErrorDoesNotOfferRetry() {
+        var retries = 0
+        setScreen(
+            contacts = emptyList(),
+            state = ContactsUiState(loading = true, error = true),
+            callbacks = HomeCallbacks(
+                onOpen = {},
+                onNew = {},
+                onActions = {},
+                onSearch = {},
+                onRetry = { retries++ },
+            ),
+        )
+
+        composeRule.onNodeWithTag("list-loading").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry").assertDoesNotExist()
+        composeRule.onNodeWithTag("hint-*").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertFalse(controller.handleKey(HardwareKey.Star))
+            assertEquals(0, retries)
+        }
     }
 
     @Test
