@@ -83,6 +83,7 @@ fun HomeScreen(
     val favourites = remember(state.contacts) { state.favourites }
     val allAlphabetical = remember(state.contacts) { state.allAlphabetical }
     val visibleContacts = if (activeTab == HomeTab.Favourites) favourites else allAlphabetical
+    val canRetry = state.error && state.contacts.isEmpty() && !state.permissionDenied
     val selected = if (activeTab == HomeTab.Favourites) selectedFavourites else selectedAll
     val setSelected: (Int) -> Unit = { value ->
         if (activeTab == HomeTab.Favourites) {
@@ -98,6 +99,7 @@ fun HomeScreen(
     val latestSelected by rememberUpdatedState(selected)
     val latestCallbacks by rememberUpdatedState(callbacks)
     val latestCanWrite by rememberUpdatedState(canWrite)
+    val latestCanRetry by rememberUpdatedState(canRetry)
     val indexById = remember(visibleContacts) {
         visibleContacts.mapIndexed { index, contact -> contact.id to index }.toMap()
     }
@@ -127,10 +129,15 @@ fun HomeScreen(
                 }
 
                 HardwareKey.Star -> {
-                    latestVisible.getOrNull(latestSelected)?.let {
-                        latestCallbacks.onActions(it.id)
+                    if (latestCanRetry) {
+                        latestCallbacks.onRetry()
                         true
-                    } ?: false
+                    } else {
+                        latestVisible.getOrNull(latestSelected)?.let {
+                            latestCallbacks.onActions(it.id)
+                            true
+                        } ?: false
+                    }
                 }
 
                 HardwareKey.Pound -> {
@@ -211,7 +218,9 @@ fun HomeScreen(
                     title = stringResource(
                         if (state.permissionDenied) R.string.permission_denied_title else R.string.list_error,
                     ),
-                    subtitle = stringResource(R.string.list_retry),
+                    subtitle = stringResource(
+                        if (state.permissionDenied) R.string.permission_denied_body else R.string.list_retry,
+                    ),
                     icon = FamilyIcons.Phone,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -332,7 +341,9 @@ fun HomeScreen(
             } else {
                 null
             },
-            center = if (visibleContacts.isNotEmpty()) {
+            center = if (canRetry) {
+                Softkey("*", stringResource(R.string.hint_retry), callbacks.onRetry)
+            } else if (visibleContacts.isNotEmpty()) {
                 Softkey(
                     "*",
                     stringResource(R.string.hint_actions),
